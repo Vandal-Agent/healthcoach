@@ -1,0 +1,3 @@
+# Automatic photo preview
+
+Tracy chose automatic previews over confirming the photo type every time. A clear unprompted photo can be recognized and read together in one Gemini request; then use the existing barcode product lookup, preview printed Nutrition Facts, or enter the existing meal-estimate review. If unclear, ambiguous, unsupported, or unreadable, use the existing photo chooser with the same Telegram photo and a manual nutrition-label option. User-specified photo paths take precedence. No automatic Food Library, Pantry, or ledger writes; a standalone label preview does not create a product. The existing Pantry label-link and barcode teaching flows are unchanged. No config, plan, model, schema, sync, service or deployment changes.

@@ -146,6 +146,8 @@ from food.nutrition_provider import (
     parse_serving_description,
 )
 from food.menu_photo_advisor import (
+    analyze_automatic_food_photo,
+    format_nutrition_label_preview,
     analyze_food_photo,
     analyze_menu_photo,
     download_telegram_photo,
@@ -798,6 +800,7 @@ def menu_reply_markup(message):
             ["Add scanned product to Pantry"],
             ["Add visible items to Pantry"],
             ["Import a recipe"],
+            ["Read Nutrition Facts label"],
             ["Cancel"],
         ]
         one_time = True
@@ -4068,7 +4071,8 @@ def healthcoach_photo_intent_text() -> str:
         "4. Add a scanned product to My Pantry\n"
         "5. Add visible items to My Pantry\n"
         "6. Import a recipe\n"
-        "7. Cancel\n\n"
+        "7. Cancel\n"
+        "8. Read Nutrition Facts label\n\n"
         "Nothing will be saved or logged without your confirmation."
     )
 
@@ -4104,6 +4108,9 @@ def photo_intent_from_caption(caption: str | None) -> str | None:
         "barcode" in lowered or "scan product" in lowered
     ):
         return "pantry_barcode"
+
+    if "nutrition facts" in lowered or "nutrition label" in lowered:
+        return "label"
 
     if "barcode" in lowered or "scan product" in lowered:
         return "barcode"
@@ -10277,29 +10284,51 @@ def process_telegram_update(update):
             "await_barcode_number",
             "barcode_teach_label_photo",
             "pantry_nutrition_label_photo",
+            "await_label_preview_photo",
         }
         caption_intent = photo_intent_from_caption(caption)
 
-        if (
-            photo_step not in expected_photo_steps
-            and caption_intent is None
-        ):
-            start_conversation(
-                chat_id=chat_id,
-                conversation_type="healthcoach_menu",
-                current_step="photo_intent",
-                known_data={
-                    "photo_file_id": file_id,
-                    "photo_caption": caption,
-                },
-                missing_fields=["photo_intent"],
-                original_message=caption or "Telegram photo",
-            )
-            send_telegram_msg(
-                healthcoach_photo_intent_text(),
-                chat_id=chat_id,
-            )
-            return
+        auto_result = None
+        if photo_step not in expected_photo_steps and caption_intent is None:
+            # Only start a speculative AI read from idle or a navigation menu.
+            # Explicit photo workflows and pending confirmations keep priority.
+            if photo_conversation is None or photo_step in {
+                "main", "food", "log_food_entry", "photo_tools", "photo_intent",
+            }:
+                send_telegram_msg(
+                    "I'm checking whether this is a barcode, label, or meal.",
+                    chat_id=chat_id,
+                )
+                try:
+                    image_bytes, mime_type = download_telegram_photo(
+                        telegram_token=TELEGRAM_TOKEN, file_id=file_id,
+                    )
+                    auto_result = analyze_automatic_food_photo(
+                        image_bytes, mime_type=mime_type,
+                    )
+                except Exception as error:
+                    # Do not log a provider response that could include photo data.
+                    logging.warning("Automatic food photo unavailable: %s", type(error).__name__)
+                if get_active_conversation(chat_id) != photo_conversation:
+                    send_telegram_msg(
+                        "I left your newer request open. Send the photo again when ready.",
+                        chat_id=chat_id,
+                    )
+                    return
+
+            if auto_result is None:
+                start_conversation(
+                    chat_id=chat_id,
+                    conversation_type="healthcoach_menu",
+                    current_step="photo_intent",
+                    known_data={"photo_file_id": file_id, "photo_caption": caption},
+                    missing_fields=["photo_intent"],
+                    original_message=caption or "Telegram photo",
+                )
+                send_telegram_msg(healthcoach_photo_intent_text(), chat_id=chat_id)
+                return
+
+            caption_intent = auto_result["kind"]
 
         if photo_step not in expected_photo_steps:
             intent_step = {
@@ -10309,6 +10338,7 @@ def process_telegram_update(update):
                 "pantry_barcode": "await_barcode_photo",
                 "pantry_photo": "await_pantry_photo",
                 "recipe": "await_recipe_photo",
+                "label": "await_label_preview_photo",
             }[caption_intent]
             start_conversation(
                 chat_id=chat_id,
@@ -10337,6 +10367,7 @@ def process_telegram_update(update):
         label_photo = photo_step in {
             "barcode_teach_label_photo",
             "pantry_nutrition_label_photo",
+            "await_label_preview_photo",
         }
 
         food_photo = (
@@ -10396,21 +10427,19 @@ def process_telegram_update(update):
                 "to three promising entrees. This may take a moment."
             )
 
-        send_telegram_msg(
-            progress_message,
-            chat_id=chat_id,
-        )
+        if auto_result is None:
+            send_telegram_msg(progress_message, chat_id=chat_id)
 
         try:
-            image_bytes, mime_type = download_telegram_photo(
-                telegram_token=TELEGRAM_TOKEN,
-                file_id=file_id,
-            )
+            if auto_result is None:
+                image_bytes, mime_type = download_telegram_photo(
+                    telegram_token=TELEGRAM_TOKEN, file_id=file_id,
+                )
 
             if label_photo:
-                label_result = read_nutrition_label_photo(
-                    image_bytes,
-                    mime_type=mime_type,
+                label_result = (
+                    auto_result["result"] if auto_result is not None
+                    else read_nutrition_label_photo(image_bytes, mime_type=mime_type)
                 )
 
                 if not label_result.get("readable"):
@@ -10428,6 +10457,14 @@ def process_telegram_update(update):
                         "Try another close, straight-on photo that "
                         "shows the serving size and all nutrient lines."
                     )
+                elif photo_step == "await_label_preview_photo":
+                    cancel_conversation(chat_id)
+                    send_telegram_msg(
+                        format_nutrition_label_preview(label_result),
+                        chat_id=chat_id,
+                        remove_keyboard=True,
+                    )
+                    return
                 elif photo_step == "pantry_nutrition_label_photo":
                     photo_known_data = dict(
                         (photo_conversation or {}).get("known_data") or {}
@@ -10494,9 +10531,9 @@ def process_telegram_update(update):
                         "Example: Great Value Black Beans"
                     )
             elif barcode_photo:
-                barcode_read = read_barcode_photo(
-                    image_bytes,
-                    mime_type=mime_type,
+                barcode_read = (
+                    auto_result["result"] if auto_result is not None
+                    else read_barcode_photo(image_bytes, mime_type=mime_type)
                 )
                 barcode = barcode_read.get("barcode")
 
@@ -10642,10 +10679,11 @@ def process_telegram_update(update):
                         combined_names,
                     )
             elif food_photo:
-                result = analyze_food_photo(
-                    image_bytes,
-                    mime_type=mime_type,
-                    user_context=caption,
+                result = (
+                    auto_result["result"] if auto_result is not None
+                    else analyze_food_photo(
+                        image_bytes, mime_type=mime_type, user_context=caption,
+                    )
                 )
 
                 if result.get("readable"):
@@ -14980,6 +15018,8 @@ def process_telegram_update(update):
                 "read recipe",
             }:
                 intent = "recipe"
+            elif lowered in {"8", "read nutrition facts label", "read nutrition label"}:
+                intent = "label"
             elif lowered in {"7", "cancel"}:
                 cancel_conversation(chat_id)
                 send_telegram_msg(
@@ -15019,6 +15059,7 @@ def process_telegram_update(update):
                 "pantry_barcode": "await_barcode_photo",
                 "pantry_photo": "await_pantry_photo",
                 "recipe": "await_recipe_photo",
+                "label": "await_label_preview_photo",
             }[intent]
             update_conversation(
                 chat_id=chat_id,

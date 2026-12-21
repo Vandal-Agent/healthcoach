@@ -95,7 +95,7 @@ class PhotoIntentTests(unittest.TestCase):
             "recipe_import_name",
         )
 
-    def test_unprompted_photo_opens_chooser_without_analysis(self) -> None:
+    def test_unrecognized_photo_opens_chooser_without_specialized_analysis(self) -> None:
         with (
             patch.object(
                 app,
@@ -103,7 +103,10 @@ class PhotoIntentTests(unittest.TestCase):
                 return_value=None,
             ),
             patch.object(app, "start_conversation") as start,
-            patch.object(app, "download_telegram_photo") as download,
+            patch.object(
+                app, "download_telegram_photo", return_value=(b"photo", "image/jpeg"),
+            ) as download,
+            patch.object(app, "analyze_automatic_food_photo", return_value=None) as analyze,
             patch.object(app, "send_telegram_msg") as send,
         ):
             app.process_telegram_update({
@@ -113,7 +116,8 @@ class PhotoIntentTests(unittest.TestCase):
                 }
             })
 
-        download.assert_not_called()
+        download.assert_called_once()
+        analyze.assert_called_once_with(b"photo", mime_type="image/jpeg")
         self.assertEqual(
             start.call_args.kwargs["current_step"],
             "photo_intent",
