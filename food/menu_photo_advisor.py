@@ -352,7 +352,9 @@ class NutritionLabelPhotoRead(BaseModel):
     product_name: str | None = None
     brand: str | None = None
     serving_description: str | None = None
-    serving_amount: float | None = Field(default=None, gt=0)
+    # The Gemini SDK supports minimum, but not exclusiveMinimum in a response
+    # schema. The shared label validator below still requires a positive amount.
+    serving_amount: float | None = Field(default=None, ge=0)
     serving_unit: str | None = None
     calories: float | None = Field(default=None, ge=0)
     protein_g: float | None = Field(default=None, ge=0)
@@ -458,6 +460,9 @@ def validate_nutrition_label_photo_read(
         for field in required_fields
         if getattr(result, field) in (None, "")
     ]
+
+    if result.serving_amount == 0:
+        missing.append("serving_amount")
 
     if missing:
         result.readable = False

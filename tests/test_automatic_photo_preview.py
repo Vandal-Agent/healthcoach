@@ -1,7 +1,12 @@
+import json
 import unittest
 from contextlib import ExitStack
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
+
+import httpx
+from google import genai
+from google.genai import types
 
 from food import menu_photo_advisor as advisor
 
@@ -28,6 +33,29 @@ class AutomaticPhotoReaderTests(unittest.TestCase):
         client.close.assert_called_once()
         return result
 
+    def test_real_sdk_encodes_the_request_and_parses_a_label(self):
+        requests = []
+
+        def handler(request):
+            requests.append(request)
+            return httpx.Response(200, json={"candidates": [{
+                "content": {"role": "model", "parts": [{
+                    "text": json.dumps({"kind": "label", "label": LABEL}),
+                }]},
+            }]})
+
+        client = genai.Client(
+            api_key="offline-test", vertexai=False,
+            http_options=types.HttpOptions(client_args={
+                "transport": httpx.MockTransport(handler), "trust_env": False,
+            }, async_client_args={"trust_env": False}),
+        )
+        with patch.object(advisor, "get_client", return_value=client):
+            result = advisor.analyze_automatic_food_photo(b"synthetic", mime_type="image/jpeg")
+        self.assertEqual(len(requests), 1)
+        self.assertEqual(result["kind"], "label")
+        self.assertEqual(result["result"]["serving_amount"], 130)
+
     def test_complete_label_returns_one_validated_reading(self):
         result = self.read({"kind": "label", "label": LABEL})
         self.assertEqual(result["kind"], "label")
@@ -37,6 +65,7 @@ class AutomaticPhotoReaderTests(unittest.TestCase):
         for payload in (
             {"kind": "unknown"},
             {"kind": "label", "label": {**LABEL, "fat_g": None}},
+            {"kind": "label", "label": {**LABEL, "serving_amount": 0}},
             {"kind": "label", "label": LABEL, "barcode": {"readable": True, "barcode": "012345678905"}},
             {"kind": "barcode", "barcode": {"readable": True, "barcode": "012345678900"}},
             {"kind": "meal", "meal": {**FOOD_ESTIMATE, "calories_low": 600}},
