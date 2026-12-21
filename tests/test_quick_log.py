@@ -53,6 +53,48 @@ class QuickLogTests(TestCase):
         app.process_telegram_update({"message": {"chat": {"id": 123}, "text": value}})
         return self.send.call_args.args[0]
 
+    def open_log_food(self):
+        home = self.reply("/menu")
+        self.assertIn(["Log Food"], app.menu_reply_markup(home)["keyboard"])
+        menu = self.reply("Log Food")
+        self.assertEqual(
+            app.menu_reply_markup(menu)["keyboard"],
+            [["Pick a favorite"], ["Type what I ate"], ["Back"]],
+        )
+
+    def test_home_log_food_favorite_opens_existing_categories(self):
+        self.open_log_food()
+        self.assertIn("Quick Log — choose a category", self.reply("Pick a favorite"))
+        self.assertIn("Pretzel Pieces", self.reply("Snack"))
+        self.assertEqual(ledger.list_food_entries(entry_date="2026-11-08"), [])
+        self.sync.assert_not_called()
+
+    def test_home_log_food_type_opens_normal_text_entry(self):
+        self.open_log_food()
+        self.assertIn("Send the food naturally", self.reply("Type what I ate"))
+        self.assertTrue(self.send.call_args.kwargs["remove_keyboard"])
+        self.assertIsNone(conversation_engine.get_active_conversation(123))
+        self.assertEqual(ledger.list_food_entries(entry_date="2026-11-08"), [])
+        self.sync.assert_not_called()
+
+    def test_home_log_food_back_does_not_log(self):
+        self.open_log_food()
+        self.assertIn("Pick a favorite", self.reply("unknown choice"))
+        self.assertIn("HealthCoach Menu", self.reply("Back"))
+        self.assertEqual(conversation_engine.get_active_conversation(123)["current_step"], "main")
+        self.assertEqual(ledger.list_food_entries(entry_date="2026-11-08"), [])
+        self.sync.assert_not_called()
+
+    def test_home_log_food_favorite_back_returns_to_log_food(self):
+        self.open_log_food()
+        self.reply("Pick a favorite")
+        self.assertIn("Pick a favorite", self.reply("Back"))
+        self.assertIn("HealthCoach Menu", self.reply("Back"))
+
+    def test_legacy_favorite_back_still_returns_to_favorites(self):
+        self.reply("Quick log")
+        self.assertIn("Favorites Menu", self.reply("Back"))
+
     def test_snack_shortcut_logs_at_lunch_and_returns_to_snack(self):
         self.assertIn("Breakfast", self.reply("Quick log"))
         self.assertIn("Pretzel Pieces", self.reply("Snack"))

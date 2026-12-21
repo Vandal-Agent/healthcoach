@@ -813,6 +813,8 @@ def menu_reply_markup(message):
         or "Type the barcode number printed beneath the bars." in message
     ):
         rows = [["Back", "Cancel"]]
+    elif message.startswith("Log Food Menu\n\n"):
+        rows = [["Pick a favorite"], ["Type what I ate"], ["Back"]]
     elif "Food Menu\n\n" in message:
         rows = [
             ["Log food", "Log food for yesterday"],
@@ -1147,6 +1149,7 @@ def menu_reply_markup(message):
         one_time = True
     elif "HealthCoach Menu\n\n" in message:
         rows = [
+            ["Log Food"],
             ["Food", "Health"],
             ["Reports", "Help"],
             ["Cancel"],
@@ -3996,9 +3999,29 @@ def healthcoach_main_menu_text() -> str:
         "1. Food\n"
         "2. Health\n"
         "3. Reports\n"
-        "4. Help\n\n"
+        "4. Help\n"
+        "5. Log Food\n\n"
         "Direct shortcuts: /food, /health, /reports\n\n"
         "Reply cancel to close the menu."
+    )
+
+
+def healthcoach_log_food_menu_text() -> str:
+    return (
+        "Log Food Menu\n\n"
+        "1. Pick a favorite\n"
+        "2. Type what I ate\n"
+        "3. Back"
+    )
+
+
+def prompt_natural_food_entry(chat_id) -> None:
+    cancel_conversation(chat_id)
+    send_telegram_msg(
+        "Send the food naturally, including the meal.\n\n"
+        "Example: For lunch I had a turkey sandwich.",
+        chat_id=chat_id,
+        remove_keyboard=True,
     )
 
 
@@ -9920,7 +9943,10 @@ def quick_log_favorite_name(favorite):
     )
 
 
-def show_quick_log(chat_id, category, *, last_entry=None, notice=None, save_entries=None):
+def show_quick_log(
+    chat_id, category, *, last_entry=None, notice=None, save_entries=None,
+    from_main=False,
+):
     """Show one category and bind its displayed choices to favorite IDs."""
     meals = QUICK_LOG_SNACK_MEALS if category == "Snack" else {category.lower()}
     favorites = [
@@ -9948,6 +9974,7 @@ def show_quick_log(chat_id, category, *, last_entry=None, notice=None, save_entr
         current_step="quick_log_list",
         known_data={
             "_quick_log_category": category,
+            "_quick_log_from_main": from_main,
             "_quick_log_ids": [favorite["food_favorite_id"] for favorite in favorites],
             "_quick_log_last": last_entry,
             "_quick_log_save_entries": (
@@ -10028,10 +10055,20 @@ def return_from_quick_log_save(chat_id, data, last_entry, notice=None):
 def handle_quick_log_menu(chat_id, step, reply, data):
     if step == "quick_log_category":
         if reply == "back":
-            update_conversation(chat_id=chat_id, current_step="favorites")
-            send_telegram_msg(healthcoach_favorites_menu_text(), chat_id=chat_id)
+            from_main = bool(data.get("_quick_log_from_main"))
+            update_conversation(
+                chat_id=chat_id,
+                current_step="log_food_entry" if from_main else "favorites",
+                known_data={},
+                missing_fields=[],
+            )
+            prompt = (
+                healthcoach_log_food_menu_text()
+                if from_main else healthcoach_favorites_menu_text()
+            )
+            send_telegram_msg(prompt, chat_id=chat_id)
         elif category := quick_log_category_choice(reply):
-            show_quick_log(chat_id, category)
+            show_quick_log(chat_id, category, from_main=bool(data.get("_quick_log_from_main")))
         else:
             send_telegram_msg(quick_log_category_prompt(), chat_id=chat_id)
         return
@@ -10961,6 +10998,16 @@ def process_telegram_update(update):
             return
 
         if current_step == "main":
+            if lowered in {"5", "log food"}:
+                update_conversation(
+                    chat_id=chat_id,
+                    current_step="log_food_entry",
+                    known_data={},
+                    missing_fields=[],
+                )
+                send_telegram_msg(healthcoach_log_food_menu_text(), chat_id=chat_id)
+                return
+
             if lowered in {"1", "food"}:
                 update_conversation(
                     chat_id=chat_id,
@@ -11019,15 +11066,32 @@ def process_telegram_update(update):
             )
             return
 
+        if current_step == "log_food_entry":
+            if lowered in {"1", "pick a favorite"}:
+                update_conversation(
+                    chat_id=chat_id,
+                    current_step="quick_log_category",
+                    known_data={"_quick_log_from_main": True},
+                    missing_fields=[],
+                )
+                send_telegram_msg(quick_log_category_prompt(), chat_id=chat_id)
+            elif lowered in {"2", "type what i ate"}:
+                prompt_natural_food_entry(chat_id)
+            elif lowered in {"3", "back"}:
+                update_conversation(
+                    chat_id=chat_id,
+                    current_step="main",
+                    known_data={},
+                    missing_fields=[],
+                )
+                send_telegram_msg(healthcoach_main_menu_text(), chat_id=chat_id)
+            else:
+                send_telegram_msg(healthcoach_log_food_menu_text(), chat_id=chat_id)
+            return
+
         if current_step == "food":
             if lowered in {"1", "log", "log food"}:
-                cancel_conversation(chat_id)
-                send_telegram_msg(
-                    "Send the food naturally, including the meal.\n\n"
-                    "Example: For lunch I had a turkey sandwich.",
-                    chat_id=chat_id,
-                    remove_keyboard=True,
-                )
+                prompt_natural_food_entry(chat_id)
                 return
 
             if lowered in {
