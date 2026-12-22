@@ -525,7 +525,8 @@ class PantryMenuTests(unittest.TestCase):
             },
         }
         created = {"food": {"food_id": 88}}
-        logged = {"calories": 675, "protein_g": 63}
+        logged = {"calories": 675, "protein_g": 63, "food_entry_id": 101,
+                  "entry_date": "2026-12-21", "meal_category": "dinner", "quantity": 1.5}
 
         with (
             patch.object(

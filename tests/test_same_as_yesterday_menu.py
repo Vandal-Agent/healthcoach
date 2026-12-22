@@ -126,7 +126,7 @@ class SameAsYesterdayMenuTests(unittest.TestCase):
                 "same_yesterday_meal": "dinner",
             },
         }
-        copied = [dict(YESTERDAY_ENTRIES[1])]
+        copied = [dict(YESTERDAY_ENTRIES[1], food_entry_id=101, entry_date="2026-12-21")]
         with (
             patch.object(
                 app,

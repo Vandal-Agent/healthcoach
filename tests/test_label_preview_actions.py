@@ -31,6 +31,7 @@ class LabelPreviewActionTests(unittest.TestCase):
             ))
         self.state = None
         self.responses = []
+        self.sent_kwargs = []
         self.analysis = Mock(return_value={"kind": "label", "result": LABEL})
         self.sync = Mock()
         for key, value in {
@@ -61,6 +62,7 @@ class LabelPreviewActionTests(unittest.TestCase):
 
     def send(self, message, **_kw):
         self.responses.append(message)
+        self.sent_kwargs.append(_kw)
         return len(self.responses) + 100
 
     def photo(self):
@@ -122,6 +124,9 @@ class LabelPreviewActionTests(unittest.TestCase):
         entries = self.today_entries()
         self.assertEqual(len(entries), 1)
         self.assertEqual(entries[0]["calories"], 70)
+        buttons = self.sent_kwargs[-1]["reply_markup"]["inline_keyboard"]
+        self.assertEqual(buttons[0][0]["callback_data"],
+                         app.food_receipt_code(entries[0], "amount"))
         self.assertIsNone(entries[0]["fiber_g"])
         self.assertEqual(pantry.list_pantry_items()[0]["calories"], 100)
         self.assertEqual(ledger.list_food_entries(entry_date="2026-12-20")[0]["calories"], 100)

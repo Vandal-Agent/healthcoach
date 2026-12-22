@@ -235,6 +235,9 @@ class YesterdayFoodLoggingTests(unittest.TestCase):
         }
         entry = {
             "food_entry_id": 77,
+            "entry_date": "2026-08-22",
+            "meal_category": "lunch",
+            "quantity": 1.0,
             "calories": 95.0,
             "protein_g": 0.5,
         }

@@ -1491,7 +1491,8 @@ class SavedRecipeMenuTests(unittest.TestCase):
                 "saved_recipe_servings": 1.5,
             },
         }
-        logged = {"calories": 675, "protein_g": 63}
+        logged = {"calories": 675, "protein_g": 63, "food_entry_id": 101,
+                  "entry_date": "2026-12-21", "meal_category": "dinner", "quantity": 1.5}
 
         with (
             patch.object(

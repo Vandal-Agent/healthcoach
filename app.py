@@ -1192,6 +1192,7 @@ def send_telegram_msg(
     chat_id=None,
     *,
     remove_keyboard=False,
+    reply_markup=None,
 ):
     target_chat_id = str(chat_id or CHAT_ID) if (chat_id or CHAT_ID) else None
 
@@ -1202,7 +1203,9 @@ def send_telegram_msg(
     url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage"
     payload = {"chat_id": target_chat_id, "text": message}
 
-    if remove_keyboard:
+    if reply_markup is not None:
+        payload["reply_markup"] = reply_markup
+    elif remove_keyboard:
         payload["reply_markup"] = {"remove_keyboard": True}
     else:
         reply_markup = menu_reply_markup(message)
@@ -9898,6 +9901,7 @@ def handle_food_photo_conversation(
             return True
 
         complete_conversation(chat_id)
+        send_food_receipt(chat_id, entry, dish_name)
 
         send_telegram_msg(
             append_goal_calorie_progress(
@@ -10250,6 +10254,7 @@ def handle_quick_log_menu(chat_id, step, reply, data):
     notice = quick_log_sync_notice(
         now.date(), f"Logged {name} under {meal.title()}."
     )
+    send_food_receipt(chat_id, entry, name)
     show_quick_log(
         chat_id, category, notice=notice,
         last_entry={"id": entry["food_entry_id"], "name": name, "date": now.date().isoformat()},
@@ -10426,6 +10431,7 @@ def handle_label_preview_action(active, text, chat_id):
     # Claim the action before writing so repeated confirmations won't apply it.
     complete_conversation(chat_id)
     result = []
+    entry = None
     try:
         food_id, version_id = save_confirmed_label_food(
             label, name=data["name"], pantry_item=item, activate=data["action"] != "log",
@@ -10450,10 +10456,229 @@ def handle_label_preview_action(active, text, chat_id):
     except Exception as error:
         logging.warning("Confirmed label action stopped: %s", type(error).__name__)
         result.append("I couldn't finish the label action. Check My Pantry or your food log before retrying.")
-    send("\n".join(result), remove_keyboard=True)
+    if entry is not None:
+        send_food_receipt(chat_id, entry, data["name"], message="\n".join(result))
+    else:
+        send("\n".join(result), remove_keyboard=True)
+
+
+# Inline receipt controls identify the original ledger row, not the last food.
+# They deliberately do not replace the user's active menu/conversation.
+FOOD_RECEIPT_MEALS = (
+    "breakfast", "school snack", "lunch", "afternoon snack",
+    "dinner", "dessert", "before breakfast",
+)
+FOOD_RECEIPT_CODE = re.compile(
+    r"fcr:(\d{4}-\d{2}-\d{2}):([1-9]\d{0,17}):"
+    r"(amount|meal|meal[0-6]|undo|remove|cancel)"
+)
+
+
+def food_receipt_code(entry, action):
+    return f"fcr:{entry['entry_date']}:{entry['food_entry_id']}:{action}"
+
+
+def food_receipt_button(entry, title, action):
+    return {"text": title, "callback_data": food_receipt_code(entry, action)}
+
+
+def food_receipt_entry(code):
+    match = FOOD_RECEIPT_CODE.fullmatch(code)
+    if match is None:
+        return None, None
+    day, entry_id, action = match.groups()
+    try:
+        target_date = date.fromisoformat(day)
+    except ValueError:
+        return None, None
+    entry = next((row for row in list_food_entries(entry_date=target_date)
+                  if row["food_entry_id"] == int(entry_id)), None)
+    return entry, action
+
+
+def food_receipt_name(entry):
+    return format_food_display_name(
+        canonical_name=str(entry.get("canonical_name") or "Food"),
+        restaurant=entry.get("restaurant"),
+    )
+
+
+def send_food_receipt(chat_id, entry, name=None, *, message=None):
+    if name is None:
+        name = food_receipt_name(entry)
+    calories = entry.get("calories")
+    calories_text = f"{calories:g} calories" if calories is not None else "Calories unavailable"
+    summary = (
+        f"Logged: {name} — {entry['meal_category'].title()}\n"
+        f"{entry['quantity']:g} serving(s) · {calories_text} · {entry['entry_date']}"
+    )
+    return send_telegram_msg(
+        message if message is not None else summary,
+        chat_id=chat_id,
+        reply_markup={"inline_keyboard": [
+            [food_receipt_button(entry, "Change amount", "amount"),
+             food_receipt_button(entry, "Change meal", "meal")],
+            [food_receipt_button(entry, "Undo", "undo")],
+        ]},
+    )
+
+
+def answer_food_receipt_callback(callback_id):
+    if not TELEGRAM_TOKEN or not callback_id:
+        return
+    try:
+        requests.post(
+            f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/answerCallbackQuery",
+            json={"callback_query_id": callback_id}, timeout=5,
+        )
+    except requests.RequestException:
+        logging.warning("Could not acknowledge food receipt button")
+
+
+def close_food_receipt_choice(chat_id, message_id):
+    if not TELEGRAM_TOKEN or message_id is None:
+        return
+    try:
+        requests.post(
+            f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/editMessageReplyMarkup",
+            json={"chat_id": chat_id, "message_id": message_id,
+                  "reply_markup": {"inline_keyboard": []}}, timeout=5,
+        )
+    except requests.RequestException:
+        logging.warning("Could not close food receipt choice")
+
+
+def finish_food_receipt_change(chat_id, entry, *, amount=None, meal=None, undo=False):
+    if undo:
+        if not delete_food_entry(entry["food_entry_id"]):
+            send_telegram_msg("That food entry has already been removed.", chat_id=chat_id)
+            return
+        notice = f"Removed {food_receipt_name(entry)} from {entry['entry_date']}. Pantry unchanged."
+        send_telegram_msg(
+            quick_log_sync_notice(date.fromisoformat(entry["entry_date"]), notice),
+            chat_id=chat_id,
+        )
+        return
+    updated = update_food_entry(entry["food_entry_id"], quantity=amount, meal_category=meal)
+    if updated is None:
+        send_telegram_msg("That food entry no longer exists.", chat_id=chat_id)
+        return
+    name = food_receipt_name(entry)
+    notice = (f"Updated {name}: {updated['quantity']:g} serving(s), "
+              f"{updated['meal_category'].title()} ({updated['entry_date']}).")
+    if updated["calories"] is not None:
+        notice += f" {updated['calories']:g} calories."
+    notice = quick_log_sync_notice(date.fromisoformat(entry["entry_date"]), notice)
+    send_food_receipt(chat_id, updated, name, message=notice)
+
+
+def handle_food_receipt_callback(callback):
+    message = callback.get("message") or {}
+    chat = message.get("chat") or {}
+    chat_id = chat.get("id")
+    # This bot is single-owner; never allow anonymous or group callbacks to edit.
+    if (not CHAT_ID or chat_id is None or chat.get("type") != "private"
+            or str(chat_id) != str(CHAT_ID)
+            or str((callback.get("from") or {}).get("id")) != str(chat_id)):
+        return
+    code = callback.get("data")
+    if not isinstance(code, str) or not code.startswith("fcr:"):
+        return
+    answer_food_receipt_callback(callback.get("id"))
+    entry, action = food_receipt_entry(code)
+    if entry is None:
+        send_telegram_msg("That food entry no longer exists or the receipt expired.", chat_id=chat_id)
+        return
+    name = food_receipt_name(entry)
+    if action == "amount":
+        send_telegram_msg(
+            f"Change amount for {name}.\nCurrent amount: {entry['quantity']:g} serving(s).\n"
+            "Reply directly to this message with the new number of servings (e.g. 0.5 or 2). "
+            "Reply Cancel to leave it unchanged.\n"
+            f"[{food_receipt_code(entry, 'amount')}]",
+            chat_id=chat_id, reply_markup={"force_reply": True},
+        )
+    elif action == "meal":
+        buttons = [food_receipt_button(entry, item.title(), f"meal{i}")
+                   for i, item in enumerate(FOOD_RECEIPT_MEALS)]
+        send_telegram_msg(
+            f"Choose the meal for {name} ({entry['entry_date']}).",
+            chat_id=chat_id, reply_markup={"inline_keyboard": [
+                *[buttons[i:i+2] for i in range(0, len(buttons), 2)],
+                [food_receipt_button(entry, "Cancel", "cancel")],
+            ]},
+        )
+    elif action == "undo":
+        send_telegram_msg(
+            f"Remove {name} ({entry['quantity']:g} serving(s), "
+            f"{entry['meal_category'].title()}, {entry['entry_date']}) from your food log? "
+            "Your Pantry item will stay saved.",
+            chat_id=chat_id, reply_markup={"inline_keyboard": [[
+                food_receipt_button(entry, "Confirm undo", "remove"),
+                food_receipt_button(entry, "Cancel", "cancel"),
+            ]]},
+        )
+    elif action == "cancel":
+        close_food_receipt_choice(chat_id, message.get("message_id"))
+        send_telegram_msg("No change made.", chat_id=chat_id)
+    elif action == "remove":
+        close_food_receipt_choice(chat_id, message.get("message_id"))
+        finish_food_receipt_change(chat_id, entry, undo=True)
+    elif action.startswith("meal"):
+        close_food_receipt_choice(chat_id, message.get("message_id"))
+        finish_food_receipt_change(chat_id, entry, meal=FOOD_RECEIPT_MEALS[int(action[-1])])
+
+
+def handle_food_receipt_amount_reply(message, chat_id, text):
+    # Only a direct reply to our own ForceReply prompt is an amount correction.
+    original = message.get("reply_to_message") or {}
+    sender = original.get("from") or {}
+    bot_id = (TELEGRAM_TOKEN or "").split(":", 1)[0]
+    if (not CHAT_ID or str(chat_id) != str(CHAT_ID) or not bot_id.isdecimal()
+            or str(sender.get("id")) != bot_id or not sender.get("is_bot")):
+        return False
+    prompt = original.get("text") or ""
+    if not prompt.startswith("Change amount for ") or not prompt.endswith("]"):
+        return False
+    code = prompt.rsplit("\n[", 1)[-1][:-1]
+    if not FOOD_RECEIPT_CODE.fullmatch(code) or not code.endswith(":amount"):
+        return False
+    if text.casefold().strip() == "cancel":
+        send_telegram_msg("No change made.", chat_id=chat_id)
+        return True
+    entry, _ = food_receipt_entry(code)
+    if entry is None:
+        send_telegram_msg("That food entry no longer exists.", chat_id=chat_id)
+        return True
+    try:
+        quantity = float(text.strip())
+        if not math.isfinite(quantity) or not 0 < quantity <= 10000:
+            raise ValueError
+        ratio = quantity / float(entry["quantity"])
+        if not math.isfinite(ratio) or any(
+            value is not None and not math.isfinite(float(value) * ratio)
+            for value in (entry.get(key) for key in (
+                "calories", "protein_g", "carbohydrates_g", "fat_g",
+                "fiber_g", "sugar_g", "sodium_mg",
+            ))
+        ):
+            raise ValueError
+    except (ValueError, OverflowError, ZeroDivisionError):
+        send_telegram_msg(
+            f"Change amount for {food_receipt_name(entry)}.\n"
+            "Enter a positive serving amount (e.g. 0.5 or 2).\n"
+            f"[{code}]",
+            chat_id=chat_id, reply_markup={"force_reply": True},
+        )
+        return True
+    finish_food_receipt_change(chat_id, entry, amount=quantity)
+    return True
 
 
 def process_telegram_update(update):
+    if update.get("callback_query"):
+        handle_food_receipt_callback(update["callback_query"])
+        return
     message = update.get("message") or update.get("edited_message") or {}
     if not message:
         return
@@ -10465,6 +10690,9 @@ def process_telegram_update(update):
     photo_sizes = list(message.get("photo") or [])
 
     if CHAT_ID and str(chat_id) != str(CHAT_ID):
+        return
+
+    if text and handle_food_receipt_amount_reply(message, chat_id, text):
         return
 
     if photo_sizes:
@@ -11913,6 +12141,8 @@ def process_telegram_update(update):
                 if meal_category
                 else "Yesterday's recorded day"
             )
+            for entry in copied:
+                send_food_receipt(chat_id, entry)
             send_telegram_msg(
                 "Copied food to today.\n\n"
                 f"Copied: {scope}\n"
@@ -13179,6 +13409,7 @@ def process_telegram_update(update):
                 },
                 missing_fields=[],
             )
+            send_food_receipt(chat_id, entry, str(idea.get("name") or "Pantry meal"))
             send_telegram_msg(
                 append_goal_calorie_progress(
                     "Estimated Pantry meal logged.\n\n"
@@ -16099,6 +16330,7 @@ def process_telegram_update(update):
                 missing_fields=[],
             )
 
+            send_food_receipt(chat_id, entry, str(product.get("canonical_name") or "Scanned product"))
             send_telegram_msg(
                 append_goal_calorie_progress(
                     "Barcode product logged.\n\n"
@@ -18787,6 +19019,7 @@ def process_telegram_update(update):
                 },
                 missing_fields=[],
             )
+            send_food_receipt(chat_id, entry, str(recipe.get("canonical_name") or "Recipe"))
             send_telegram_msg(
                 append_goal_calorie_progress(
                     "Saved Recipe logged.\n\n"
@@ -24838,6 +25071,9 @@ def process_telegram_update(update):
                     chat_id=chat_id,
                 )
 
+            for logged in logged_entries:
+                send_food_receipt(chat_id, logged["entry"], logged["canonical_name"])
+
             unresolved_food_id = known_data.get(
                 "_unresolved_food_id"
             )
@@ -27250,7 +27486,7 @@ def process_telegram_update_safely(update):
                 update_id,
             )
             chat_id = (
-                update.get("message", {})
+                (update.get("message") or (update.get("callback_query") or {}).get("message") or {})
                 .get("chat", {})
                 .get("id")
             )
@@ -27271,7 +27507,7 @@ def telegram_poll_loop():
             state = load_state()
             offset = state.get("telegram_update_offset")
 
-            params = {"timeout": 20}
+            params = {"timeout": 20, "allowed_updates": json.dumps(["message", "edited_message", "callback_query"])}
             if offset is not None:
                 params["offset"] = int(offset)
 

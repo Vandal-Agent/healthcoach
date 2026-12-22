@@ -105,6 +105,11 @@ class QuickLogTests(TestCase):
         entries = ledger.list_food_entries(entry_date="2026-11-08")
         self.assertEqual([(e["meal_category"], e["quantity"]) for e in entries], [("lunch", 1)])
         self.sync.assert_called_once_with(date(2026, 11, 8))
+        receipt_calls = [c for c in self.send.call_args_list
+                         if c.kwargs.get("reply_markup", {}).get("inline_keyboard")]
+        self.assertEqual(len(receipt_calls), 1)
+        self.assertEqual(receipt_calls[0].kwargs["reply_markup"]["inline_keyboard"][0][0]["callback_data"],
+                         app.food_receipt_code(entries[0], "amount"))
 
         self.reply("Change amount")
         self.reply("0.5")
