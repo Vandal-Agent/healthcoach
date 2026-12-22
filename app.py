@@ -10623,7 +10623,7 @@ FOOD_RECEIPT_MEALS = (
 )
 FOOD_RECEIPT_CODE = re.compile(
     r"fcr:(\d{4}-\d{2}-\d{2}):([1-9]\d{0,17}):"
-    r"(amount|meal|meal[0-6]|undo|remove|cancel|home|edit|report)"
+    r"(amount|meal|meal[0-6]|undo|delete|remove|cancel|home|edit|report)"
 )
 
 
@@ -10668,7 +10668,8 @@ def send_food_receipt(chat_id, entry, name=None, *, message=None, report_context
     buttons = [
         [food_receipt_button(entry, "Change amount", "amount"),
          food_receipt_button(entry, "Change meal", "meal")],
-        [food_receipt_button(entry, "Undo", "undo"),
+        [food_receipt_button(entry, "Delete entry" if report_context else "Undo",
+                             "delete" if report_context else "undo"),
          food_receipt_button(entry, "Main menu", "home")],
     ]
     if report_context:
@@ -10805,13 +10806,14 @@ def handle_food_receipt_callback(callback):
                 [food_receipt_button(entry, "Cancel", "cancel")],
             ]},
         )
-    elif action == "undo":
+    elif action in {"undo", "delete"}:
+        verb = "Delete" if action == "delete" else "Remove"
         send_telegram_msg(
-            f"Remove {name} ({entry['quantity']:g} serving(s), "
+            f"{verb} {name} ({entry['quantity']:g} serving(s), "
             f"{entry['meal_category'].title()}, {entry['entry_date']}) from your food log? "
             "Your Pantry item will stay saved.",
             chat_id=chat_id, reply_markup={"inline_keyboard": [[
-                food_receipt_button(entry, "Confirm undo", "remove"),
+                food_receipt_button(entry, "Confirm delete" if action == "delete" else "Confirm undo", "remove"),
                 food_receipt_button(entry, "Cancel", "cancel"),
             ]]},
         )

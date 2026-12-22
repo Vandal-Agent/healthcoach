@@ -178,7 +178,12 @@ class TodayReportTests(TestCase):
         self.reply("Detailed")
         self.reply("Edit food")
         self.tap(other, "edit")
-        self.tap(other, "undo")
+        buttons = [b for row in self.send.call_args.kwargs["reply_markup"]["inline_keyboard"] for b in row]
+        self.assertIn({"text": "Delete entry", "callback_data": f"fcr:2026-12-21:{other}:delete"}, buttons)
+        self.assertNotIn("Undo", [b["text"] for b in buttons])
+        self.tap(other, "delete")
+        buttons = [b for row in self.send.call_args.kwargs["reply_markup"]["inline_keyboard"] for b in row]
+        self.assertIn({"text": "Confirm delete", "callback_data": f"fcr:2026-12-21:{other}:remove"}, buttons)
         self.assertEqual(len(ledger.list_food_entries(entry_date="2026-12-21")), 3)
         result = self.tap(other, "remove")
         self.assertIn("Today's detailed report", result)
