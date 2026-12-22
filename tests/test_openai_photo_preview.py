@@ -69,6 +69,28 @@ class OpenAIPhotoTests(unittest.TestCase):
         self.assertIn("Fiber: <1 g", preview)
         self.assertIn("Nothing was saved or logged", preview)
 
+    def test_abbreviated_serving_uses_printed_metric_pair_from_openai(self):
+        result = self.read({"kind": "label", "label": {
+            **LABEL, "serving_description": "1 package",
+        }})
+        preview = advisor.format_nutrition_label_preview(result["result"])
+        self.assertIn("Serving: 1 package (28 g)\n", preview)
+        self.assertIn("Fiber: <1 g", preview)
+
+    def test_does_not_invent_or_duplicate_metric_serving(self):
+        for text, amount, unit in (
+            ("1 package (28g)", 28, "g"),
+            ("28 grams", 28, "g"),
+            ("1 package", 1, "package"),
+        ):
+            with self.subTest(text=text):
+                result = self.read({"kind": "label", "label": {
+                    **LABEL, "serving_description": text,
+                    "serving_amount": amount, "serving_unit": unit,
+                }})
+                preview = advisor.format_nutrition_label_preview(result["result"])
+                self.assertIn(f"Serving: {text}\n", preview)
+
     def test_barcode_preserves_leading_zero(self):
         result = self.read({"kind": "barcode", "barcode": {
             "readable": True, "barcode": "036000291452",
@@ -109,7 +131,7 @@ class OpenAIPhotoTelegramReplay(unittest.TestCase):
         response.json.return_value = {
             "status": "completed", "output": [{"type": "message", "role": "assistant",
                 "content": [{"type": "output_text", "text": json.dumps({
-                    "kind": "label", "label": LABEL,
+                    "kind": "label", "label": {**LABEL, "serving_description": "1 package"},
                 })}]}],
         }
         with patch.dict(os.environ, {
@@ -119,6 +141,6 @@ class OpenAIPhotoTelegramReplay(unittest.TestCase):
             preview = case.send_photo()
         post.assert_called_once()
         case.manual_label.assert_not_called()
-        self.assertIn("1 package (28g)", preview)
+        self.assertIn("1 package (28 g)", preview)
         self.assertIn("Fiber: <1 g", preview)
         self.assertIn("Nothing was saved or logged", preview)

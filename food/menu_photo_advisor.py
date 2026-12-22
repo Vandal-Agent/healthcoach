@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 import os
+import re
 from typing import Any, Literal
 
 import requests
@@ -677,6 +678,12 @@ Set readable=false if the selected payload cannot be read reliably.
         if len(image_bytes) > MAX_PHOTO_BYTES:
             raise ValueError("Photo is too large.")
         prompt += """
+For a Nutrition Facts label, copy the entire printed serving size verbatim,
+including BOTH the household amount and parenthetical metric amount when
+present. For "1 package (28g)", return serving_description="1 package (28g)",
+serving_amount=28, serving_unit="g". If printed metric weight or volume is
+present, use it for the numeric amount and unit; never convert or infer it.
+
 For printed dietary fiber below a threshold, set fiber_g=null and
 fiber_less_than_g to the printed upper bound. For example, "<1 g" is
 fiber_g=null and fiber_less_than_g=1. For an exact fiber value, use
@@ -751,6 +758,21 @@ exact amount or guess thresholds for other nutrients.
         for field in ("serving_description", "serving_unit")
     ):
         return None
+    if provider == "openai" and result.kind == "label":
+        description = payload["serving_description"].strip()
+        unit = payload["serving_unit"].strip().lower()
+        metric_unit = {
+            "g": "g", "gram": "g", "grams": "g", "ml": "mL",
+            "milliliter": "mL", "milliliters": "mL",
+            "millilitre": "mL", "millilitres": "mL",
+        }.get(unit)
+        # Preserve the visible description; only supplement it with a metric
+        # amount the reader transcribed separately, never a conversion.
+        if metric_unit and not re.search(
+            r"\d\s*(?:g|grams?|ml|millilit(?:er|re)s?)\b", description, re.IGNORECASE
+        ):
+            description += f" ({payload['serving_amount']:g} {metric_unit})"
+        payload["serving_description"] = description
     if result.kind == "meal" and not payload.get("visible_components"):
         return None
     return {"kind": result.kind, "result": payload}
