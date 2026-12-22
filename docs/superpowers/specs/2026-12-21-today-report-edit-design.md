@@ -1,0 +1,2 @@
+# Edit from Today Detailed report
+Expose Edit food on the Detailed view. Present today’s logged entries with meal, quantity, calories and distinct numbered buttons bound to immutable ledger IDs. Selecting a food opens the existing receipt actions without logging it again. Change amount, Change meal and confirmed Undo use the existing ledger and sync logic; return to refreshed Detailed report after correction. Back to detailed and Main menu do not change food. No new AI calls or schema.

@@ -130,3 +130,102 @@ class TodayReportTests(TestCase):
         self.assertIn("Calories consumed: 835", detail)
         self.assertGreater(len(self.send.call_args_list), 1)
         self.assertTrue(all(len(c.args[0]) < 4096 for c in self.send.call_args_list))
+
+    def tap(self, entry_id, action):
+        with patch.object(app, "CHAT_ID", "123"), patch.object(app, "answer_food_receipt_callback"), patch.object(app, "close_food_receipt_choice"):
+            self.send.reset_mock()
+            app.process_telegram_update({"callback_query": {
+                "id": "cb", "data": f"fcr:2026-12-21:{entry_id}:{action}",
+                "from": {"id": 123}, "message": {"chat": {"id": 123, "type": "private"}, "message_id": 101},
+            }})
+        return "\n".join(call.args[0] for call in self.send.call_args_list)
+
+    def test_edit_option_only_appears_on_detailed_view(self):
+        self.reply("Today")
+        overview = self.reply("Overview")
+        detail = self.reply("Detailed")
+        self.assertNotIn(["Edit food"], app.menu_reply_markup(overview)["keyboard"])
+        self.assertIn(["Edit food"], app.menu_reply_markup(detail)["keyboard"])
+
+    def test_edit_exact_food_from_detailed_then_refresh(self):
+        self.reply("Today")
+        self.reply("Detailed")
+        choices = self.reply("Edit food")
+        self.assertIn("Apple", choices)
+        self.assertIn("Tortilla pizza", choices)
+        self.assertNotIn("2026-12-20", choices)
+        buttons = [b for c in self.send.call_args_list
+                   for row in c.kwargs["reply_markup"]["inline_keyboard"] for b in row]
+        codes = {b["callback_data"] for b in buttons}
+        self.assertIn(f"fcr:2026-12-21:{self.apple_id}:edit", codes)
+        self.assertIn(f"fcr:2026-12-21:{self.pizza_id}:edit", codes)
+        selected = self.tap(self.pizza_id, "edit")
+        self.assertIn("Editing:", selected)
+        self.assertIn("Tortilla pizza", selected)
+        self.assertNotIn("Logged:", selected)
+        self.tap(self.pizza_id, "amount")
+        with patch.object(app, "CHAT_ID", "123"):
+            changed = self.reply("1")
+        self.assertIn("Updated Tortilla pizza", changed)
+        self.assertIn("Today's detailed report", changed)
+        self.assertIn("Calories consumed: 675", changed)
+        self.assertIn("1 × Tortilla pizza", changed)
+
+    def test_undo_exact_duplicate_from_detail(self):
+        other = ledger.add_food_entry(entry_date="2026-12-21", meal_category="dinner",
+            food_id=self.pizza, quantity=.5, logging_source="telegram_manual")["food_entry_id"]
+        self.reply("Today")
+        self.reply("Detailed")
+        self.reply("Edit food")
+        self.tap(other, "edit")
+        self.tap(other, "undo")
+        self.assertEqual(len(ledger.list_food_entries(entry_date="2026-12-21")), 3)
+        result = self.tap(other, "remove")
+        self.assertIn("Today's detailed report", result)
+        self.assertIn("Calories consumed: 385", result)
+        remaining = {row["food_entry_id"] for row in ledger.list_food_entries(entry_date="2026-12-21")}
+        self.assertEqual(remaining, {self.apple_id, self.pizza_id})
+
+    def test_select_deleted_food_does_not_edit_another_entry(self):
+        self.reply("Today")
+        self.reply("Detailed")
+        self.reply("Edit food")
+        ledger.delete_food_entry(self.apple_id)
+        result = self.tap(self.apple_id, "edit")
+        self.assertIn("no longer exists", result)
+        self.assertEqual(len(ledger.list_food_entries(entry_date="2026-12-21")), 1)
+        self.sync.assert_not_called()
+
+    def test_return_to_detail_without_edit(self):
+        self.reply("Today")
+        self.reply("Detailed")
+        self.reply("Edit food")
+        self.tap(self.pizza_id, "edit")
+        result = self.tap(self.pizza_id, "report")
+        self.assertIn("Today's detailed report", result)
+        self.assertIn("Calories consumed: 385", result)
+        self.sync.assert_not_called()
+
+    def test_change_meal_from_report_refreshes_grouping_without_changing_total(self):
+        self.reply("Today")
+        self.reply("Detailed")
+        self.reply("Edit food")
+        self.tap(self.pizza_id, "edit")
+        self.tap(self.pizza_id, "meal")
+        result = self.tap(self.pizza_id, "meal2")
+        self.assertIn("Today's detailed report", result)
+        self.assertIn("Lunch — 290 cal", result)
+        self.assertIn("Calories consumed: 385", result)
+        self.assertIn("Dinner — no food logged", result)
+
+    def test_cancel_amount_from_report_returns_to_detail_without_edit(self):
+        self.reply("Today")
+        self.reply("Detailed")
+        self.reply("Edit food")
+        self.tap(self.pizza_id, "edit")
+        self.tap(self.pizza_id, "amount")
+        with patch.object(app, "CHAT_ID", "123"):
+            result = self.reply("Cancel")
+        self.assertIn("Today's detailed report", result)
+        self.assertIn("Calories consumed: 385", result)
+        self.sync.assert_not_called()

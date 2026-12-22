@@ -1145,7 +1145,9 @@ def menu_reply_markup(message):
         ("7-Day Averages", "30-Day Averages", "Weight History")
     ):
         rows = [["Back", "Cancel"]]
-    elif message.startswith(("Today's report", "Today's overview", "Today's detailed report")):
+    elif message.startswith("Today's detailed report"):
+        rows = [["Overview", "Detailed"], ["Edit food"], ["Back"]]
+    elif message.startswith(("Today's report", "Today's overview")):
         rows = [["Overview", "Detailed"], ["Back"]]
     elif "Reports Menu\n\n" in message:
         rows = [
@@ -9088,6 +9090,62 @@ def send_today_report(chat_id, entry_date, *, detailed=False):
         send_telegram_msg(chunk, chat_id=chat_id)
 
 
+def show_today_report_edit_choices(chat_id, entry_date):
+    try:
+        entries = list_food_entries(entry_date=entry_date)
+    except Exception:
+        logging.exception("Today's report edit list failed")
+        send_telegram_msg("Today's report could not load foods to edit. Try again.",
+                          chat_id=chat_id)
+        return
+    if not entries:
+        send_telegram_msg("Today's detailed report\nNo foods logged in HealthCoach today. Nothing to edit.",
+                          chat_id=chat_id)
+        return
+    positions = {meal: index for index, meal in enumerate(MEAL_DISPLAY_ORDER)}
+    entries.sort(key=lambda entry: (
+        positions.get(entry["meal_category"], len(positions)), entry["food_entry_id"],
+    ))
+    # Number duplicate entries individually and bind each button to its ledger ID.
+    # Batch long logs so buttons and their corresponding labels stay together.
+    for offset in range(0, len(entries), 8):
+        lines = ["Choose the food entry to edit:", ""]
+        buttons = []
+        for number, entry in enumerate(entries[offset:offset + 8], offset + 1):
+            calories = entry.get("calories")
+            cal_text = f"{calories:g} cal" if calories is not None else "calories not recorded"
+            name = food_receipt_name(entry)
+            lines.append(f"{number}. {entry['meal_category'].title()} — "
+                         f"{entry['quantity']:g} × {name}: {cal_text}")
+            buttons.append(food_receipt_button(entry, str(number), "edit"))
+        keyboard = [buttons[i:i + 4] for i in range(0, len(buttons), 4)]
+        keyboard.append([food_receipt_button(entries[offset], "Back to detailed", "report")])
+        send_telegram_msg("\n".join(lines), chat_id=chat_id,
+                          reply_markup={"inline_keyboard": keyboard})
+
+
+def open_today_report_detail(chat_id):
+    start_conversation(
+        chat_id=chat_id, conversation_type="healthcoach_menu",
+        current_step="today_report", known_data={}, missing_fields=[],
+    )
+    send_today_report(chat_id, datetime.now(PACIFIC_TZ).date(), detailed=True)
+
+
+def in_today_report(chat_id, entry):
+    active = get_active_conversation(chat_id)
+    return bool(
+        active and active.get("conversation_type") == "healthcoach_menu"
+        and active.get("current_step") == "today_report"
+        and entry["entry_date"] == datetime.now(PACIFIC_TZ).date().isoformat()
+    )
+
+
+def refresh_today_report_after_receipt(chat_id, entry):
+    if in_today_report(chat_id, entry):
+        send_today_report(chat_id, date.fromisoformat(entry["entry_date"]), detailed=True)
+
+
 def healthcoach_goals_menu_text() -> str:
     return (
         "Goals Menu\n\n"
@@ -10565,7 +10623,7 @@ FOOD_RECEIPT_MEALS = (
 )
 FOOD_RECEIPT_CODE = re.compile(
     r"fcr:(\d{4}-\d{2}-\d{2}):([1-9]\d{0,17}):"
-    r"(amount|meal|meal[0-6]|undo|remove|cancel|home)"
+    r"(amount|meal|meal[0-6]|undo|remove|cancel|home|edit|report)"
 )
 
 
@@ -10598,7 +10656,7 @@ def food_receipt_name(entry):
     )
 
 
-def send_food_receipt(chat_id, entry, name=None, *, message=None):
+def send_food_receipt(chat_id, entry, name=None, *, message=None, report_context=False):
     if name is None:
         name = food_receipt_name(entry)
     calories = entry.get("calories")
@@ -10607,15 +10665,17 @@ def send_food_receipt(chat_id, entry, name=None, *, message=None):
         f"Logged: {name} — {entry['meal_category'].title()}\n"
         f"{entry['quantity']:g} serving(s) · {calories_text} · {entry['entry_date']}"
     )
+    buttons = [
+        [food_receipt_button(entry, "Change amount", "amount"),
+         food_receipt_button(entry, "Change meal", "meal")],
+        [food_receipt_button(entry, "Undo", "undo"),
+         food_receipt_button(entry, "Main menu", "home")],
+    ]
+    if report_context:
+        buttons.append([food_receipt_button(entry, "Back to detailed", "report")])
     return send_telegram_msg(
         message if message is not None else summary,
-        chat_id=chat_id,
-        reply_markup={"inline_keyboard": [
-            [food_receipt_button(entry, "Change amount", "amount"),
-             food_receipt_button(entry, "Change meal", "meal")],
-            [food_receipt_button(entry, "Undo", "undo"),
-             food_receipt_button(entry, "Main menu", "home")],
-        ]},
+        chat_id=chat_id, reply_markup={"inline_keyboard": buttons},
     )
 
 
@@ -10654,6 +10714,7 @@ def finish_food_receipt_change(chat_id, entry, *, amount=None, meal=None, undo=F
             quick_log_sync_notice(date.fromisoformat(entry["entry_date"]), notice),
             chat_id=chat_id,
         )
+        refresh_today_report_after_receipt(chat_id, entry)
         return
     updated = update_food_entry(entry["food_entry_id"], quantity=amount, meal_category=meal)
     if updated is None:
@@ -10665,7 +10726,10 @@ def finish_food_receipt_change(chat_id, entry, *, amount=None, meal=None, undo=F
     if updated["calories"] is not None:
         notice += f" {updated['calories']:g} calories."
     notice = quick_log_sync_notice(date.fromisoformat(entry["entry_date"]), notice)
-    send_food_receipt(chat_id, updated, name, message=notice)
+    from_report = in_today_report(chat_id, entry)
+    send_food_receipt(chat_id, updated, name, message=notice, report_context=from_report)
+    if from_report:
+        send_today_report(chat_id, date.fromisoformat(entry["entry_date"]), detailed=True)
 
 
 def handle_food_receipt_callback(callback):
@@ -10685,11 +10749,31 @@ def handle_food_receipt_callback(callback):
     if match is not None and match.group(3) == "home":
         show_healthcoach_home(chat_id, "/menu")
         return
+    if match is not None and match.group(3) == "report":
+        open_today_report_detail(chat_id)
+        return
     entry, action = food_receipt_entry(code)
     if entry is None:
         send_telegram_msg("That food entry no longer exists or the receipt expired.", chat_id=chat_id)
         return
     name = food_receipt_name(entry)
+    if action == "edit":
+        if entry["entry_date"] != datetime.now(PACIFIC_TZ).date().isoformat():
+            send_telegram_msg("That report was for another day. Open today's report to edit today's food.",
+                              chat_id=chat_id)
+            return
+        start_conversation(
+            chat_id=chat_id, conversation_type="healthcoach_menu",
+            current_step="today_report", known_data={}, missing_fields=[],
+        )
+        calories = entry.get("calories")
+        cal_text = f"{calories:g} calories" if calories is not None else "Calories unavailable"
+        send_food_receipt(
+            chat_id, entry, name, report_context=True,
+            message=f"Editing: {name} — {entry['meal_category'].title()}\n"
+                    f"{entry['quantity']:g} serving(s) · {cal_text} · {entry['entry_date']}",
+        )
+        return
     previous = get_active_conversation(chat_id)
     if previous and previous.get("conversation_type") == "food_receipt_amount":
         previous = restore_food_receipt_conversation(chat_id, previous)
@@ -10734,6 +10818,7 @@ def handle_food_receipt_callback(callback):
     elif action == "cancel":
         close_food_receipt_choice(chat_id, message.get("message_id"))
         send_telegram_msg("No change made.", chat_id=chat_id)
+        refresh_today_report_after_receipt(chat_id, entry)
     elif action == "remove":
         close_food_receipt_choice(chat_id, message.get("message_id"))
         finish_food_receipt_change(chat_id, entry, undo=True)
@@ -10803,6 +10888,9 @@ def handle_food_receipt_amount_reply(message, chat_id, text):
     if lowered in {"cancel", "back", "done", "exit", "quit", "close"}:
         restore_food_receipt_conversation(chat_id, pending)
         send_telegram_msg("No change made. Type /menu to return home.", chat_id=chat_id, remove_keyboard=True)
+        active = get_active_conversation(chat_id)
+        if active and active.get("conversation_type") == "healthcoach_menu" and active.get("current_step") == "today_report":
+            send_today_report(chat_id, datetime.now(PACIFIC_TZ).date(), detailed=True)
         return True
     code = data.get("receipt_code") or ""
     entry, _ = food_receipt_entry(code)
@@ -23557,6 +23645,9 @@ def process_telegram_update(update):
                 return
             if lowered in {"2", "detailed", "detail"}:
                 send_today_report(chat_id, today, detailed=True)
+                return
+            if lowered in {"edit food", "edit"}:
+                show_today_report_edit_choices(chat_id, today)
                 return
             if lowered in {"3", "back"}:
                 update_conversation(
