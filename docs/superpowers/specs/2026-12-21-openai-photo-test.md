@@ -1,0 +1,3 @@
+# HealthCoach automatic photo preview: OpenAI test
+
+Keep automatic uncaptioned Telegram photo routing, previews, confirmation, and fallback unchanged. In the isolated test checkout only, select OpenAI with HEALTH_AUTO_PHOTO_PROVIDER=openai and a dedicated HEALTH_OPENAI_PHOTO_API_KEY. Gemini remains the default; do not change the manual photo tools or other providers. Make one GPT-5.4 mini Responses request with no stored response or tool calls. Preserve printed directional fiber bounds in read-only label previews, never as exact measurements. Do not log food automatically or expose credentials. No production deploy, restart, billing change, or live API request during offline verification.
