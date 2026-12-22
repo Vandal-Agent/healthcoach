@@ -175,6 +175,7 @@ def add_food_entry(
     original_text: str | None = None,
     quantity_is_estimated: bool = False,
     user_confirmed: bool = True,
+    nutrition_version_id: int | None = None,
 ) -> dict[str, Any]:
     """Add a confirmed Food entry and retain its origin as metadata."""
     initialize_database()
@@ -193,7 +194,16 @@ def add_food_entry(
     if food is None:
         raise ValueError(f"Food not found: {food_id}")
 
-    nutrition = get_active_nutrition(food_id)
+    if nutrition_version_id is None:
+        nutrition = get_active_nutrition(food_id)
+    else:
+        # A confirmed package-label log can use a snapshot without changing
+        # the Food's active nutrition or the associated Pantry item.
+        with get_connection(DATABASE_PATH) as connection:
+            nutrition = connection.execute(
+                "SELECT * FROM nutrition_versions WHERE nutrition_version_id = ? AND food_id = ?",
+                (int(nutrition_version_id), food_id),
+            ).fetchone()
 
     if nutrition is None:
         raise ValueError(

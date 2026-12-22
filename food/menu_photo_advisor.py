@@ -778,7 +778,9 @@ exact amount or guess thresholds for other nutrients.
     return {"kind": result.kind, "result": payload}
 
 
-def format_nutrition_label_preview(label: dict[str, Any]) -> str:
+def format_nutrition_label_preview(
+    label: dict[str, Any], *, offer_actions: bool = False,
+) -> str:
     nutrients = (
         ("Calories", "calories", "kcal"),
         ("Protein", "protein_g", "g"),
@@ -797,11 +799,14 @@ def format_nutrition_label_preview(label: dict[str, Any]) -> str:
             lines.append(f"{name}: <{label['fiber_less_than_g']:g} {unit}")
         else:
             lines.append(f"{name}: {label[field]:g} {unit}")
-    lines.extend((
-        "",
-        "Nothing was saved or logged. To link a label to a Pantry item, "
-        "use My Pantry → Complete Pantry nutrition.",
-    ))
+    if offer_actions:
+        lines.extend(("", "Nothing was saved or logged. Choose Save to Pantry, Log Food, or Save & Log."))
+    else:
+        lines.extend((
+            "",
+            "Nothing was saved or logged. To link a label to a Pantry item, "
+            "use My Pantry → Complete Pantry nutrition.",
+        ))
     return "\n".join(lines)
 
 

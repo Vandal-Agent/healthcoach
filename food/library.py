@@ -717,9 +717,10 @@ def add_user_nutrition_version(
     serving_description: str | None = None,
     verification_status: str = "verified",
     verification_source: str = "user_entered",
+    activate: bool = True,
 ) -> dict[str, Any]:
     """
-    Create a new active nutrition version for future logs.
+    Save a nutrition version; only activate it when requested.
 
     Existing ledger entries retain their saved nutrition snapshots.
     """
@@ -862,36 +863,37 @@ def add_user_nutrition_version(
             ),
         )
 
-        connection.execute(
-            """
-            UPDATE foods
-            SET active_nutrition_version_id = ?,
-                serving_description = ?,
-                serving_amount = ?,
-                serving_unit = ?,
-                search_key = ?,
-                verification_status = ?,
-                verification_source = ?,
-                source_item_id = NULL,
-                source_url = NULL,
-                last_verified_at = ?,
-                uses_since_verification = 0,
-                updated_at = ?
-            WHERE food_id = ?
-            """,
-            (
-                cursor.lastrowid,
-                revised_serving,
-                revised_amount,
-                revised_unit,
-                revised_search_key,
-                status,
-                source,
-                timestamp,
-                timestamp,
-                int(food_id),
-            ),
-        )
+        if activate:
+            connection.execute(
+                """
+                UPDATE foods
+                SET active_nutrition_version_id = ?,
+                    serving_description = ?,
+                    serving_amount = ?,
+                    serving_unit = ?,
+                    search_key = ?,
+                    verification_status = ?,
+                    verification_source = ?,
+                    source_item_id = NULL,
+                    source_url = NULL,
+                    last_verified_at = ?,
+                    uses_since_verification = 0,
+                    updated_at = ?
+                WHERE food_id = ?
+                """,
+                (
+                    cursor.lastrowid,
+                    revised_serving,
+                    revised_amount,
+                    revised_unit,
+                    revised_search_key,
+                    status,
+                    source,
+                    timestamp,
+                    timestamp,
+                    int(food_id),
+                ),
+            )
 
         connection.commit()
 

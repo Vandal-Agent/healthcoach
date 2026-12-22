@@ -92,11 +92,13 @@ from food.pantry import (
     link_pantry_item_to_food,
     list_pantry_items,
     parse_pantry_item_list,
+    pantry_name_key,
     remove_pantry_item,
     rename_pantry_item,
     unlink_pantry_item_nutrition,
     update_pantry_item_organization,
 )
+from food.label_preview_actions import save_confirmed_label_food
 from food.pantry_advisor import (
     MAX_ADDITIONAL_INGREDIENTS,
     MEAL_CALORIE_LIMITS,
@@ -316,7 +318,25 @@ def menu_reply_markup(message):
     """Return an iPhone-friendly Telegram keyboard for menu messages."""
     one_time = False
 
-    if message.startswith("Save to Quick Log — choose a category:"):
+    if message.startswith("Nutrition Facts preview") and "Choose Save to Pantry, Log Food, or Save & Log." in message:
+        rows = [["Save to Pantry", "Log Food"], ["Save & Log", "Cancel"]]
+    elif message.startswith("Label name:"):
+        rows = [["Use label name"]] if "Choose Use label name" in message else []
+        rows.append(["Back", "Cancel"])
+    elif message.startswith("Label Pantry matches:"):
+        choices = re.findall(r"(?m)^(\d+)\. ", message)
+        rows = [choices[i:i + 4] for i in range(0, len(choices), 4)]
+        if "\nUse new name" in message:
+            rows.append(["Use new name"])
+        rows.append(["Back", "Cancel"])
+    elif message.startswith("Label amount:"):
+        rows = [["1 serving", "Half serving"], ["Back", "Cancel"]]
+    elif message.startswith("Confirm label action:"):
+        confirm = next((choice for choice in LABEL_ACTION_CONFIRM.values()
+                        if message.endswith(f"Choose {choice} or Cancel.")), None)
+        rows = [[confirm, "Cancel"]] if confirm else [["Back", "Cancel"]]
+        one_time = True
+    elif message.startswith("Save to Quick Log — choose a category:"):
         rows = [["Breakfast", "Lunch"], ["Dinner", "Snack"], ["Back"]]
     elif message.startswith("Quick Log — choose a category:"):
         rows = [["Breakfast", "Lunch"], ["Dinner", "Snack"], ["Back", "Cancel"]]
@@ -10236,6 +10256,203 @@ def handle_quick_log_menu(chat_id, step, reply, data):
     )
 
 
+LABEL_PREVIEW_ACTIONS = {
+    "save to pantry": "save",
+    "log food": "log",
+    "save & log": "both",
+}
+LABEL_ACTION_CONFIRM = {
+    "save": "Confirm Save",
+    "log": "Confirm Log",
+    "both": "Confirm Save & Log",
+}
+
+
+def handle_label_preview_action(active, text, chat_id):
+    """Route a held, validated label into explicitly approved Pantry/log writes."""
+    step = active["current_step"]
+    data = dict(active.get("known_data") or {})
+    label = dict(data.get("label") or {})
+    reply = text.strip().casefold()
+
+    def send(message, *, remove_keyboard=False):
+        return send_telegram_msg(message, chat_id=chat_id, remove_keyboard=remove_keyboard)
+
+    def advance(next_step, **extra):
+        data.update(extra)
+        update_conversation(chat_id=chat_id, current_step=next_step, known_data=data, missing_fields=[])
+
+    def confirm():
+        action = data["action"]
+        name = data["name"]
+        lines = [f"Confirm label action: {name}", f"Serving: {label['serving_description']}"]
+        if action != "log":
+            lines.append("Save label in My Pantry for future use; past logs stay unchanged.")
+        if action != "save":
+            quantity = data["quantity"]
+            lines.append(f"Log {quantity:g} serving(s) under {data['meal'].title()} "
+                         f"for {data['entry_date']}: {label['calories'] * quantity:g} calories.")
+        if label.get("fiber_less_than_g") is not None:
+            lines.append("Fiber is printed as a less-than amount and will not be stored as an exact number.")
+        lines.extend(("", f"Choose {LABEL_ACTION_CONFIRM[action]} or Cancel."))
+        advance("confirm")
+        send("\n".join(lines))
+
+    def select_name(name, item_id=None):
+        advance("amount" if data["action"] != "save" else "confirm", name=name, pantry_item_id=item_id)
+        if data["action"] == "save":
+            confirm()
+        else:
+            send(f"Label amount: {name}\nHow many servings did you eat? "
+                 "Choose 1 serving, Half serving, or type an amount like 14 g.")
+
+    if reply in {"cancel", "exit", "quit", "close"} or not label.get("readable"):
+        cancel_conversation(chat_id)
+        send("Label action cancelled. Nothing was saved or logged.", remove_keyboard=True)
+        return
+
+    if reply == "back":
+        if step == "actions":
+            cancel_conversation(chat_id)
+            send("Label preview closed. Nothing was saved or logged.", remove_keyboard=True)
+        else:
+            advance("actions")
+            send(format_nutrition_label_preview(label, offer_actions=True))
+        return
+
+    if step == "actions":
+        action = LABEL_PREVIEW_ACTIONS.get(reply)
+        if not action:
+            send(format_nutrition_label_preview(label, offer_actions=True))
+            return
+        suggestion = str(label.get("product_name") or "").strip()
+        try:
+            suggestion = clean_pantry_name(suggestion) if suggestion else ""
+        except ValueError:
+            suggestion = ""
+        advance("name", action=action, suggested_name=suggestion)
+        hint = f" The label may say {suggestion}. Choose Use label name or edit it." if suggestion else ""
+        send("Label name: Type part of a Pantry item name to find it, or type the full name for a new food."
+             + hint)
+        return
+
+    if step == "name":
+        name = data.get("suggested_name", "") if reply == "use label name" else text
+        try:
+            name = clean_pantry_name(name)
+            key = pantry_name_key(name)
+        except ValueError:
+            send("Label name: Enter a food name using 1–120 characters, or choose Cancel.")
+            return
+        all_items = list_pantry_items()
+        exact = [item for item in all_items
+                 if item.get("normalized_name") == key or pantry_name_key(item["display_name"]) == key]
+        matches = exact or pantry_organizer_search_items(all_items, name)
+        if not matches:
+            select_name(name)
+            return
+        shown = matches[:8]
+        advance("match", name=name, matches=[int(i["pantry_item_id"]) for i in shown],
+                allow_new=not exact)
+        lines = ["Label Pantry matches:", *(
+            f"{index}. {item['display_name']}" for index, item in enumerate(shown, 1)
+        )]
+        if not exact:
+            lines.append("Use new name")
+        lines.append("Choose an item, Back, or Cancel.")
+        send("\n".join(lines))
+        return
+
+    if step == "match":
+        if reply == "use new name" and data.get("allow_new"):
+            select_name(data["name"])
+            return
+        match_ids = data.get("matches") or []
+        selection = int(reply) if re.fullmatch(r"[1-8]", reply) else 0
+        item = get_pantry_item_by_id(int(match_ids[selection - 1])) if 1 <= selection <= len(match_ids) else None
+        if item:
+            select_name(str(item["display_name"]), int(item["pantry_item_id"]))
+        else:
+            send("Choose a listed Pantry item, or reply Back to search again.")
+        return
+
+    if step == "amount":
+        description = {"half serving": "0.5 serving", "half a serving": "0.5 serving"}.get(reply, reply)
+        if re.fullmatch(r"(?:\d+(?:\.\d+)?|\.\d+)", description):
+            description = f"{float(description):g} serving"
+        if not re.fullmatch(r"\d+(?:\.\d+)?\s*(?:servings?|g|grams?|oz|ounces?)", description):
+            send("Label amount: Use servings (0.5, 1, 2), or a weight like 14 g if the label has a weight.")
+            return
+        try:
+            quantity = resolve_packaged_serving_multiplier(
+                food_id=0, quantity=None, quantity_description=description,
+                serving_amount=float(label["serving_amount"]), serving_unit=str(label["serving_unit"]),
+            )
+            if not math.isfinite(quantity) or quantity <= 0:
+                raise ValueError("Invalid serving quantity.")
+            now = datetime.now(PACIFIC_TZ)
+        except (KeyError, TypeError, ValueError, OverflowError):
+            send("Label amount: I couldn't convert that amount. Enter it in servings, or choose Cancel.")
+            return
+        advance("confirm", quantity=quantity, meal=quick_log_meal(now), entry_date=now.date().isoformat())
+        confirm()
+        return
+
+    if step != "confirm" or reply != LABEL_ACTION_CONFIRM[data["action"]].casefold():
+        if step == "confirm":
+            confirm()
+        else:
+            send("That label preview expired. Please send the photo again.")
+        return
+
+    item_id = data.get("pantry_item_id")
+    item = get_pantry_item_by_id(int(item_id)) if item_id is not None else None
+    if item_id is not None and item is None:
+        cancel_conversation(chat_id)
+        send("That Pantry item is no longer available. Nothing was saved or logged.", remove_keyboard=True)
+        return
+    if item and item["display_name"] != data["name"]:
+        cancel_conversation(chat_id)
+        send("That Pantry item changed. Please scan again to confirm its current name.", remove_keyboard=True)
+        return
+    if item is None and data["action"] != "log":
+        name_key = pantry_name_key(data["name"])
+        if any(i.get("normalized_name") == name_key or pantry_name_key(i["display_name"]) == name_key
+               for i in list_pantry_items()):
+            advance("name")
+            send("Label name: That item is already in My Pantry. Type its name to select it.")
+            return
+
+    # Claim the action before writing so repeated confirmations won't apply it.
+    complete_conversation(chat_id)
+    result = []
+    try:
+        food_id, version_id = save_confirmed_label_food(
+            label, name=data["name"], pantry_item=item, activate=data["action"] != "log",
+        )
+        if data["action"] != "log":
+            if item:
+                # Retain the original location, category, and barcode metadata.
+                link_pantry_item_to_food(int(item_id), food_id=food_id)
+            else:
+                add_pantry_item(display_name=data["name"], food_id=food_id, source="saved_food")
+            result.append(f"Saved the label for {data['name']} in My Pantry.")
+        if data["action"] != "save":
+            entry = add_food_entry(
+                entry_date=data["entry_date"], meal_category=data["meal"], food_id=food_id,
+                nutrition_version_id=version_id, quantity=data["quantity"],
+                logging_source="telegram_manual", original_text="Confirmed Nutrition Facts photo",
+                user_confirmed=True,
+            )
+            note = (f"Logged {data['name']} under {data['meal'].title()}: "
+                    f"{data['quantity']:g} serving(s), {entry['calories']:g} calories.")
+            result.append(quick_log_sync_notice(date.fromisoformat(data["entry_date"]), note))
+    except Exception as error:
+        logging.warning("Confirmed label action stopped: %s", type(error).__name__)
+        result.append("I couldn't finish the label action. Check My Pantry or your food log before retrying.")
+    send("\n".join(result), remove_keyboard=True)
+
+
 def process_telegram_update(update):
     message = update.get("message") or update.get("edited_message") or {}
     if not message:
@@ -10260,6 +10477,14 @@ def process_telegram_update(update):
             == "healthcoach_menu"
             else None
         )
+
+        if (
+            photo_conversation and photo_conversation.get("conversation_type") == "label_preview_action"
+            and photo_conversation.get("current_step") != "actions"
+        ):
+            send_telegram_msg("Finish the current label action or reply Cancel before sending a new photo.",
+                              chat_id=chat_id)
+            return
 
         if not file_id:
             send_telegram_msg(
@@ -10292,9 +10517,12 @@ def process_telegram_update(update):
         if photo_step not in expected_photo_steps and caption_intent is None:
             # Only start a speculative AI read from idle or a navigation menu.
             # Explicit photo workflows and pending confirmations keep priority.
-            if photo_conversation is None or photo_step in {
-                "main", "food", "log_food_entry", "photo_tools", "photo_intent",
-            }:
+            if (
+                photo_conversation is None
+                or photo_step in {"main", "food", "log_food_entry", "photo_tools", "photo_intent"}
+                or (photo_conversation.get("conversation_type") == "label_preview_action"
+                    and photo_conversation.get("current_step") == "actions")
+            ):
                 send_telegram_msg(
                     "I'm checking whether this is a barcode, label, or meal.",
                     chat_id=chat_id,
@@ -10458,12 +10686,13 @@ def process_telegram_update(update):
                         "shows the serving size and all nutrient lines."
                     )
                 elif photo_step == "await_label_preview_photo":
-                    cancel_conversation(chat_id)
-                    send_telegram_msg(
-                        format_nutrition_label_preview(label_result),
-                        chat_id=chat_id,
-                        remove_keyboard=True,
+                    start_conversation(
+                        chat_id=chat_id, conversation_type="label_preview_action",
+                        current_step="actions", known_data={"label": label_result},
+                        missing_fields=[], original_message="Nutrition Facts photo",
                     )
+                    send_telegram_msg(format_nutrition_label_preview(label_result, offer_actions=True),
+                                      chat_id=chat_id)
                     return
                 elif photo_step == "pantry_nutrition_label_photo":
                     photo_known_data = dict(
@@ -10888,6 +11117,16 @@ def process_telegram_update(update):
 
     active_conversation = get_active_conversation(chat_id)
     forced_food_entry_date = None
+
+    if active_conversation and active_conversation.get("conversation_type") == "label_preview_action":
+        handle_label_preview_action(active_conversation, text, chat_id)
+        return
+
+    if lowered_text in {"save to pantry", "save & log", "confirm save",
+                        "confirm log", "confirm save & log"} and active_conversation is None:
+        send_telegram_msg("That label preview expired. Send the photo again.", chat_id=chat_id,
+                          remove_keyboard=True)
+        return
 
     if active_conversation:
         quick_data = active_conversation.get("known_data") or {}
