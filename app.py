@@ -1145,6 +1145,8 @@ def menu_reply_markup(message):
         ("7-Day Averages", "30-Day Averages", "Weight History")
     ):
         rows = [["Back", "Cancel"]]
+    elif message.startswith(("Today's report", "Today's overview", "Today's detailed report")):
+        rows = [["Overview", "Detailed"], ["Back"]]
     elif "Reports Menu\n\n" in message:
         rows = [
             ["Today", "Weekly report"],
@@ -8991,6 +8993,99 @@ def healthcoach_reports_menu_text() -> str:
         "7. Weight history\n"
         "8. Back"
     )
+
+
+def healthcoach_today_report_menu_text() -> str:
+    return "Today's report\n\n1. Overview\n2. Detailed\n3. Back"
+
+
+def format_today_report(entry_date, *, detailed=False):
+    """Use one Food Ledger snapshot for intake totals and optional meal details."""
+    entries = list_food_entries(entry_date=entry_date)
+    calories = round(sum(float(row.get("calories") or 0) for row in entries), 3)
+    protein = round(sum(float(row.get("protein_g") or 0) for row in entries), 3)
+    title = "Today's detailed report" if detailed else "Today's overview"
+    try:
+        metrics = get_today_metrics()
+    except Exception:
+        logging.warning("Today's report health metrics unavailable")
+        metrics = None
+
+    if metrics:
+        # A previous Google Sheet sync may have failed, so the ledger is the
+        # source for both nutrition screens. Leave other health fields alone.
+        report = build_progress_message(
+            title, {**metrics, "dietary_cals": calories, "protein": protein},
+        )
+    else:
+        report = (
+            f"{title}\nCalories consumed: {calories:.0f}\nProtein: {protein:.0f}g\n"
+            "Health metrics unavailable or not recorded today."
+        )
+    lines = [report, "", "Food totals are based on your HealthCoach food log."]
+    if not entries:
+        lines.append("No foods logged in HealthCoach today.")
+    elif any(row.get("calories") is None or row.get("protein_g") is None for row in entries):
+        lines.append("Some logged foods have incomplete nutrition; totals include known values only.")
+
+    if detailed:
+        lines.extend(["", "Foods by meal:"])
+        grouped = {}
+        for row in entries:
+            grouped.setdefault(str(row.get("meal_category") or "other"), []).append(row)
+        order = [*MEAL_DISPLAY_ORDER, *(meal for meal in grouped if meal not in MEAL_DISPLAY_ORDER)]
+        for meal in order:
+            rows = grouped.get(meal, [])
+            if not rows:
+                if meal in {"breakfast", "lunch", "dinner"}:
+                    lines.extend(["", f"{meal.title()} — no food logged"])
+                continue
+            subtotal = sum(float(row.get("calories") or 0) for row in rows)
+            incomplete = any(row.get("calories") is None for row in rows)
+            subtotal_label = f"{format_display_number(subtotal, decimals=1)} cal"
+            if incomplete:
+                subtotal_label += " (known values)"
+            lines.extend(["", f"{meal.title()} — {subtotal_label}"])
+            for row in sorted(rows, key=lambda item: int(item["food_entry_id"])):
+                name = format_food_display_name(
+                    canonical_name=str(row.get("canonical_name") or "Food"),
+                    restaurant=row.get("restaurant"),
+                    size=None,
+                )
+                amount = format_display_number(float(row["quantity"]))
+                item_calories = (
+                    f"{format_display_number(float(row['calories']), decimals=1)} cal"
+                    if row.get("calories") is not None else "calories not recorded"
+                )
+                item_protein = (
+                    f"{format_display_number(float(row['protein_g']))}g protein"
+                    if row.get("protein_g") is not None else "protein not recorded"
+                )
+                lines.append(f"- {amount} × {name}: {item_calories}, {item_protein}")
+    return "\n".join(lines)
+
+
+def send_today_report(chat_id, entry_date, *, detailed=False):
+    try:
+        report = format_today_report(entry_date, detailed=detailed)
+    except Exception:
+        logging.exception("Today's food report lookup failed")
+        send_telegram_msg(
+            "Today's report could not load your food log. Try again; no records were changed.",
+            chat_id=chat_id,
+        )
+        return
+    # Keep within Telegram's limit even for very long food logs.
+    chunk = ""
+    for line in report.split("\n"):
+        for start in range(0, max(len(line), 1), 1800):
+            piece = line[start:start + 1800]
+            if chunk and len(chunk) + len(piece) + 1 > 1800:
+                send_telegram_msg(chunk, chat_id=chat_id)
+                chunk = "Today's detailed report (continued)"
+            chunk += ("\n" if chunk else "") + piece
+    if chunk:
+        send_telegram_msg(chunk, chat_id=chat_id)
 
 
 def healthcoach_goals_menu_text() -> str:
@@ -23456,16 +23551,28 @@ def process_telegram_update(update):
             )
             return
 
+        if current_step == "today_report":
+            if lowered in {"1", "overview", "summary"}:
+                send_today_report(chat_id, today)
+                return
+            if lowered in {"2", "detailed", "detail"}:
+                send_today_report(chat_id, today, detailed=True)
+                return
+            if lowered in {"3", "back"}:
+                update_conversation(
+                    chat_id=chat_id, current_step="reports", known_data={}, missing_fields=[],
+                )
+                send_telegram_msg(healthcoach_reports_menu_text(), chat_id=chat_id)
+                return
+            send_telegram_msg(healthcoach_today_report_menu_text(), chat_id=chat_id)
+            return
+
         if current_step == "reports":
             if lowered in {"1", "today", "today's summary"}:
-                metrics = get_today_metrics()
-                send_telegram_msg(
-                    build_progress_message(
-                        "Today's summary",
-                        metrics,
-                    ),
-                    chat_id=chat_id,
+                update_conversation(
+                    chat_id=chat_id, current_step="today_report", known_data={}, missing_fields=[],
                 )
+                send_telegram_msg(healthcoach_today_report_menu_text(), chat_id=chat_id)
                 return
 
             if lowered in {"2", "weekly", "weekly report"}:
