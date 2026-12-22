@@ -10470,7 +10470,7 @@ FOOD_RECEIPT_MEALS = (
 )
 FOOD_RECEIPT_CODE = re.compile(
     r"fcr:(\d{4}-\d{2}-\d{2}):([1-9]\d{0,17}):"
-    r"(amount|meal|meal[0-6]|undo|remove|cancel)"
+    r"(amount|meal|meal[0-6]|undo|remove|cancel|home)"
 )
 
 
@@ -10518,7 +10518,8 @@ def send_food_receipt(chat_id, entry, name=None, *, message=None):
         reply_markup={"inline_keyboard": [
             [food_receipt_button(entry, "Change amount", "amount"),
              food_receipt_button(entry, "Change meal", "meal")],
-            [food_receipt_button(entry, "Undo", "undo")],
+            [food_receipt_button(entry, "Undo", "undo"),
+             food_receipt_button(entry, "Main menu", "home")],
         ]},
     )
 
@@ -10585,6 +10586,10 @@ def handle_food_receipt_callback(callback):
     if not isinstance(code, str) or not code.startswith("fcr:"):
         return
     answer_food_receipt_callback(callback.get("id"))
+    match = FOOD_RECEIPT_CODE.fullmatch(code)
+    if match is not None and match.group(3) == "home":
+        show_healthcoach_home(chat_id, "/menu")
+        return
     entry, action = food_receipt_entry(code)
     if entry is None:
         send_telegram_msg("That food entry no longer exists or the receipt expired.", chat_id=chat_id)
@@ -10738,6 +10743,18 @@ def handle_food_receipt_amount_reply(message, chat_id, text):
     restore_food_receipt_conversation(chat_id, pending)
     finish_food_receipt_change(chat_id, entry, amount=quantity)
     return True
+
+
+def show_healthcoach_home(chat_id, original_message):
+    start_conversation(
+        chat_id=chat_id,
+        conversation_type="healthcoach_menu",
+        current_step="main",
+        known_data={},
+        missing_fields=[],
+        original_message=original_message,
+    )
+    send_telegram_msg(healthcoach_main_menu_text(), chat_id=chat_id)
 
 
 def process_telegram_update(update):
@@ -11352,18 +11369,7 @@ def process_telegram_update(update):
     lowered_text = text.lower().strip()
 
     if lowered_text in {"/menu", "menu", "main menu"}:
-        start_conversation(
-            chat_id=chat_id,
-            conversation_type="healthcoach_menu",
-            current_step="main",
-            known_data={},
-            missing_fields=[],
-            original_message=text,
-        )
-        send_telegram_msg(
-            healthcoach_main_menu_text(),
-            chat_id=chat_id,
-        )
+        show_healthcoach_home(chat_id, text)
         return
 
     direct_menu_commands = {

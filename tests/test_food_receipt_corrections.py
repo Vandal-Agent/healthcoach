@@ -67,7 +67,7 @@ class ReceiptCorrectionTests(TestCase):
         app.send_food_receipt(123, self.first, "Pretzels")
         buttons = self.send.call_args.kwargs["reply_markup"]["inline_keyboard"]
         self.assertEqual([b["text"] for row in buttons for b in row],
-                         ["Change amount", "Change meal", "Undo"])
+                         ["Change amount", "Change meal", "Undo", "Main menu"])
         self.assertEqual(buttons[0][0]["callback_data"], self.code("amount"))
         self.assertIn("140", self.send.call_args.args[0])
 
@@ -214,3 +214,33 @@ class ReceiptCorrectionTests(TestCase):
             "text": "0.5", "reply_to_message": {"from": {"id": 99, "is_bot": True},
             "text": prompt, "message_id": 100}}})
         self.assertEqual(self.entries()[self.first["food_entry_id"]]["quantity"], .5)
+
+    def test_main_menu_receipt_button_leaves_food_unchanged(self):
+        conversation_engine.start_conversation(chat_id=123, conversation_type="healthcoach_menu",
+                                               current_step="quick_log_list", known_data={"example": 1})
+        self.tap("home")
+        active = conversation_engine.get_active_conversation(123)
+        self.assertEqual(active["current_step"], "main")
+        self.assertEqual(active["known_data"], {})
+        self.assertIn("HealthCoach Menu", self.send.call_args.args[0])
+        self.assertEqual(self.entries()[self.first["food_entry_id"]]["quantity"], 1)
+        self.sync.assert_not_called()
+
+    def test_main_menu_closes_pending_amount(self):
+        self.tap("amount")
+        self.tap("home")
+        self.assertEqual(conversation_engine.get_active_conversation(123)["current_step"], "main")
+        self.assertEqual(self.entries()[self.first["food_entry_id"]]["quantity"], 1)
+        self.sync.assert_not_called()
+
+    def test_main_menu_works_on_deleted_receipt(self):
+        ledger.delete_food_entry(self.first["food_entry_id"])
+        self.tap("home")
+        self.assertIn("HealthCoach Menu", self.send.call_args.args[0])
+        self.assertEqual(len(self.entries()), 1)
+        self.sync.assert_not_called()
+
+    def test_main_menu_button_ignores_other_chat(self):
+        self.tap("home", chat=456)
+        self.assertIsNone(conversation_engine.get_active_conversation(456))
+        self.send.assert_not_called()
