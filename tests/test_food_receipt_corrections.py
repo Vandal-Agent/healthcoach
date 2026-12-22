@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
+import conversation_engine
 from food import database, ledger, library, pantry
 with patch("logging.basicConfig"):
     import app
@@ -16,6 +17,7 @@ class ReceiptCorrectionTests(TestCase):
         self.addCleanup(stack.close)
         root = Path(stack.enter_context(TemporaryDirectory()))
         db = root / "food.db"
+        stack.enter_context(patch.object(conversation_engine, "CONVERSATION_FILE", root / "conversations.json"))
         init = database.initialize_database
         for module in (database, ledger, library, pantry):
             stack.enter_context(patch.object(module, "DATABASE_PATH", db))
@@ -71,8 +73,8 @@ class ReceiptCorrectionTests(TestCase):
 
     def test_amount_changes_only_exact_entry_and_syncs_original_day(self):
         self.tap("amount")
-        self.assertTrue(self.send.call_args.kwargs["reply_markup"]["force_reply"])
-        self.amount_reply("0.5")
+        self.assertTrue(self.send.call_args.kwargs["remove_keyboard"])
+        self.plain_reply("0.5")
         entries = self.entries()
         self.assertEqual(entries[self.first["food_entry_id"]]["calories"], 70)
         self.assertEqual(entries[self.second["food_entry_id"]]["calories"], 140)
@@ -80,8 +82,9 @@ class ReceiptCorrectionTests(TestCase):
         self.assertEqual(pantry.list_pantry_items()[0]["calories"], 140)
 
     def test_bad_amount_does_not_write(self):
+        self.tap("amount")
         for amount in ("nan", "inf", "-1", "0", "abc", "1e100"):
-            self.amount_reply(amount)
+            self.plain_reply(amount)
         self.assertEqual(self.entries()[self.first["food_entry_id"]]["quantity"], 1)
         self.sync.assert_not_called()
 
@@ -116,26 +119,30 @@ class ReceiptCorrectionTests(TestCase):
         self.assertEqual(self.entries()[self.second["food_entry_id"]]["quantity"], 1)
         self.sync.assert_not_called()
 
-    def test_correction_never_changes_active_conversation(self):
-        with patch.object(app, "get_active_conversation", side_effect=AssertionError("menu touched")):
-            self.tap("amount")
-            self.amount_reply("2")
-            self.tap("meal3")
+    def test_correction_restores_active_conversation(self):
+        conversation_engine.start_conversation(chat_id=123, conversation_type="healthcoach_menu",
+                                               current_step="quick_log_list", known_data={"example": 1})
+        self.tap("amount")
+        self.plain_reply("2")
+        self.tap("meal3")
+        active = conversation_engine.get_active_conversation(123)
+        self.assertEqual(active["current_step"], "quick_log_list")
+        self.assertEqual(active["known_data"], {"example": 1})
         self.assertEqual(self.entries()[self.first["food_entry_id"]]["quantity"], 2)
         self.assertEqual(self.entries()[self.first["food_entry_id"]]["meal_category"], "afternoon snack")
 
     def test_sync_failure_does_not_claim_sheet_was_updated(self):
         self.sync.side_effect = RuntimeError("offline")
-        self.amount_reply("2")
+        self.tap("amount")
+        self.plain_reply("2")
         self.assertEqual(self.entries()[self.first["food_entry_id"]]["quantity"], 2)
         self.assertIn("Google Sheet totals could not be updated", self.send.call_args.args[0])
 
     def test_retry_amount_keeps_same_receipt(self):
-        self.amount_reply("oops")
-        self.assertTrue(self.send.call_args.kwargs["reply_markup"]["force_reply"])
-        msg = self.send.call_args.args[0]
-        app.process_telegram_update({"message": {"chat": {"id": 123}, "text": "1.5",
-            "reply_to_message": {"from": {"id": 99, "is_bot": True}, "text": msg}}})
+        self.tap("amount")
+        self.plain_reply("oops")
+        self.assertTrue(self.send.call_args.kwargs["remove_keyboard"])
+        self.plain_reply("1.5")
         self.assertEqual(self.entries()[self.first["food_entry_id"]]["calories"], 210)
 
     def test_matching_reply_from_another_bot_is_not_a_correction(self):
@@ -149,3 +156,61 @@ class ReceiptCorrectionTests(TestCase):
             self.tap("remove")
         self.assertEqual(len(self.entries()), 2)
         self.sync.assert_not_called()
+
+    def plain_reply(self, value):
+        app.process_telegram_update({"message": {"chat": {"id": 123}, "text": value}})
+
+    def test_amount_prompt_accepts_plain_text_and_does_not_force_reply(self):
+        self.tap("amount")
+        self.assertTrue(self.send.call_args.kwargs.get("remove_keyboard"))
+        self.assertNotIn("force_reply", self.send.call_args.kwargs.get("reply_markup", {}))
+        self.plain_reply(".5")
+        self.assertEqual(self.entries()[self.first["food_entry_id"]]["calories"], 70)
+        self.assertIsNone(conversation_engine.get_active_conversation(123))
+
+    def test_menu_command_escapes_even_when_replying_to_old_amount_prompt(self):
+        self.tap("amount")
+        self.amount_reply("/menu")
+        self.assertIn("HealthCoach Menu", self.send.call_args.args[0])
+        self.assertEqual(conversation_engine.get_active_conversation(123)["current_step"], "main")
+        self.assertEqual(self.entries()[self.first["food_entry_id"]]["quantity"], 1)
+        self.sync.assert_not_called()
+
+    def test_old_amount_prompt_cannot_change_entry_after_correction(self):
+        self.tap("amount")
+        self.plain_reply("0.5")
+        self.amount_reply("2")
+        self.assertEqual(self.entries()[self.first["food_entry_id"]]["quantity"], 0.5)
+        self.sync.assert_called_once()
+
+    def test_cancel_restores_menu_without_changing_amount(self):
+        conversation_engine.start_conversation(chat_id=123, conversation_type="healthcoach_menu",
+                                               current_step="quick_log_list", known_data={"example": 1})
+        self.tap("amount")
+        self.plain_reply("Cancel")
+        self.assertEqual(conversation_engine.get_active_conversation(123)["current_step"], "quick_log_list")
+        self.assertEqual(self.entries()[self.first["food_entry_id"]]["quantity"], 1)
+        self.sync.assert_not_called()
+
+    def test_new_amount_prompt_supersedes_old_target(self):
+        self.tap("amount", self.first)
+        self.tap("amount", self.second)
+        self.plain_reply(".5")
+        self.assertEqual(self.entries()[self.first["food_entry_id"]]["quantity"], 1)
+        self.assertEqual(self.entries()[self.second["food_entry_id"]]["quantity"], .5)
+
+    def test_menu_command_from_closed_legacy_prompt_goes_home(self):
+        self.amount_reply("/menu")
+        self.assertIn("HealthCoach Menu", self.send.call_args.args[0])
+        self.sync.assert_not_called()
+
+    def test_reply_to_current_prompt_is_optional_but_older_prompt_is_ignored(self):
+        self.send.return_value = 100
+        self.tap("amount")
+        prompt = self.send.call_args.args[0]
+        self.amount_reply("2")
+        self.assertEqual(self.entries()[self.first["food_entry_id"]]["quantity"], 1)
+        app.process_telegram_update({"message": {"chat": {"id": 123}, "message_id": 101,
+            "text": "0.5", "reply_to_message": {"from": {"id": 99, "is_bot": True},
+            "text": prompt, "message_id": 100}}})
+        self.assertEqual(self.entries()[self.first["food_entry_id"]]["quantity"], .5)

@@ -1,0 +1,2 @@
+# Close food amount prompts after a single edit
+Telegram Desktop can retain ForceReply after a successful edit. The old handler interprets every reply to that prompt as another amount, even /menu. Use a normal typed, one-shot correction prompt backed by the existing conversation state instead. Preserve the previous conversation, restore it on success, cancel or navigation; never interpret slash commands as an amount. Legacy replies are closed, not applied to food. Validate the original ledger ID and date, preserve the existing meal/undo behavior and sync the affected day.

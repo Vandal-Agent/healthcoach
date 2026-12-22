@@ -10590,14 +10590,27 @@ def handle_food_receipt_callback(callback):
         send_telegram_msg("That food entry no longer exists or the receipt expired.", chat_id=chat_id)
         return
     name = food_receipt_name(entry)
+    previous = get_active_conversation(chat_id)
+    if previous and previous.get("conversation_type") == "food_receipt_amount":
+        previous = restore_food_receipt_conversation(chat_id, previous)
     if action == "amount":
-        send_telegram_msg(
-            f"Change amount for {name}.\nCurrent amount: {entry['quantity']:g} serving(s).\n"
-            "Reply directly to this message with the new number of servings (e.g. 0.5 or 2). "
-            "Reply Cancel to leave it unchanged.\n"
-            f"[{food_receipt_code(entry, 'amount')}]",
-            chat_id=chat_id, reply_markup={"force_reply": True},
+        start_conversation(
+            chat_id=chat_id, conversation_type="food_receipt_amount",
+            current_step="amount",
+            known_data={"receipt_code": code, "previous": previous},
+            missing_fields=[],
         )
+        prompt_id = send_telegram_msg(
+            f"Change amount for {name}.\nCurrent amount: {entry['quantity']:g} serving(s).\n"
+            "Type the new number of servings (e.g. 0.5 or 2), or Cancel.",
+            chat_id=chat_id, remove_keyboard=True,
+        )
+        if type(prompt_id) is int:
+            update_conversation(chat_id=chat_id, known_data={"receipt_prompt_id": prompt_id})
+        elif prompt_id is False:
+            active = get_active_conversation(chat_id)
+            if active:
+                restore_food_receipt_conversation(chat_id, active)
     elif action == "meal":
         buttons = [food_receipt_button(entry, item.title(), f"meal{i}")
                    for i, item in enumerate(FOOD_RECEIPT_MEALS)]
@@ -10629,26 +10642,74 @@ def handle_food_receipt_callback(callback):
         finish_food_receipt_change(chat_id, entry, meal=FOOD_RECEIPT_MEALS[int(action[-1])])
 
 
-def handle_food_receipt_amount_reply(message, chat_id, text):
-    # Only a direct reply to our own ForceReply prompt is an amount correction.
+def restore_food_receipt_conversation(chat_id, pending):
+    """Consume the one-shot receipt prompt, restoring any prior menu state."""
+    previous = (pending.get("known_data") or {}).get("previous")
+    complete_conversation(chat_id)
+    if previous:
+        start_conversation(
+            chat_id=chat_id,
+            conversation_type=previous["conversation_type"],
+            current_step=previous["current_step"],
+            known_data=previous.get("known_data") or {},
+            missing_fields=previous.get("missing_fields") or [],
+            original_message=previous.get("original_message"),
+        )
+    return previous
+
+
+def is_old_food_receipt_amount_reply(message):
+    """Recognize old forced replies so they cannot change food again."""
     original = message.get("reply_to_message") or {}
     sender = original.get("from") or {}
     bot_id = (TELEGRAM_TOKEN or "").split(":", 1)[0]
-    if (not CHAT_ID or str(chat_id) != str(CHAT_ID) or not bot_id.isdecimal()
-            or str(sender.get("id")) != bot_id or not sender.get("is_bot")):
+    if not bot_id.isdecimal() or str(sender.get("id")) != bot_id or not sender.get("is_bot"):
         return False
     prompt = original.get("text") or ""
-    if not prompt.startswith("Change amount for ") or not prompt.endswith("]"):
+    return prompt.startswith("Change amount for ")
+
+
+def handle_food_receipt_amount_reply(message, chat_id, text):
+    if not CHAT_ID or str(chat_id) != str(CHAT_ID):
         return False
-    code = prompt.rsplit("\n[", 1)[-1][:-1]
-    if not FOOD_RECEIPT_CODE.fullmatch(code) or not code.endswith(":amount"):
+    pending = get_active_conversation(chat_id)
+    is_pending = pending and pending.get("conversation_type") == "food_receipt_amount"
+    lowered = text.strip().casefold()
+    # Navigation is never treated as a serving amount, even when a Telegram
+    # client is still replying to a legacy ForceReply message.
+    if lowered.startswith("/") or lowered in {"menu", "main menu"} or not text:
+        if is_pending:
+            restore_food_receipt_conversation(chat_id, pending)
         return False
-    if text.casefold().strip() == "cancel":
-        send_telegram_msg("No change made.", chat_id=chat_id)
+    old_reply = is_old_food_receipt_amount_reply(message)
+    if not is_pending:
+        if old_reply:
+            send_telegram_msg(
+                "That amount prompt is closed. Tap Change amount again to make another correction, or /menu.",
+                chat_id=chat_id, remove_keyboard=True,
+            )
+            return True
+        return False
+    data = pending.get("known_data") or {}
+    prompt_id = data.get("receipt_prompt_id")
+    original = message.get("reply_to_message") or {}
+    if old_reply and (prompt_id is None or original.get("message_id") != prompt_id):
+        send_telegram_msg("That earlier amount prompt is closed. Type the new amount for the current prompt, or Cancel.",
+                          chat_id=chat_id, remove_keyboard=True)
         return True
+    message_id = message.get("message_id")
+    if type(prompt_id) is int and type(message_id) is int and message_id <= prompt_id:
+        return True
+    if lowered in {"cancel", "back", "done", "exit", "quit", "close"}:
+        restore_food_receipt_conversation(chat_id, pending)
+        send_telegram_msg("No change made. Type /menu to return home.", chat_id=chat_id, remove_keyboard=True)
+        return True
+    code = data.get("receipt_code") or ""
     entry, _ = food_receipt_entry(code)
     if entry is None:
-        send_telegram_msg("That food entry no longer exists.", chat_id=chat_id)
+        restore_food_receipt_conversation(chat_id, pending)
+        send_telegram_msg("That food entry no longer exists. Type /menu to return home.",
+                          chat_id=chat_id, remove_keyboard=True)
         return True
     try:
         quantity = float(text.strip())
@@ -10664,13 +10725,17 @@ def handle_food_receipt_amount_reply(message, chat_id, text):
         ):
             raise ValueError
     except (ValueError, OverflowError, ZeroDivisionError):
-        send_telegram_msg(
+        retry_id = send_telegram_msg(
             f"Change amount for {food_receipt_name(entry)}.\n"
-            "Enter a positive serving amount (e.g. 0.5 or 2).\n"
-            f"[{code}]",
-            chat_id=chat_id, reply_markup={"force_reply": True},
+            "Enter a positive serving amount (e.g. 0.5 or 2), or Cancel.",
+            chat_id=chat_id, remove_keyboard=True,
         )
+        if type(retry_id) is int:
+            update_conversation(chat_id=chat_id, known_data={"receipt_prompt_id": retry_id})
         return True
+    # Close before applying the mutation. Old messages and repeated replies
+    # must not continue editing the entry after the single accepted amount.
+    restore_food_receipt_conversation(chat_id, pending)
     finish_food_receipt_change(chat_id, entry, amount=quantity)
     return True
 
@@ -10692,7 +10757,7 @@ def process_telegram_update(update):
     if CHAT_ID and str(chat_id) != str(CHAT_ID):
         return
 
-    if text and handle_food_receipt_amount_reply(message, chat_id, text):
+    if (text or photo_sizes) and handle_food_receipt_amount_reply(message, chat_id, text):
         return
 
     if photo_sizes:
