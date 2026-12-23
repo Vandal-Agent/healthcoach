@@ -5,6 +5,7 @@ import threading
 import logging
 import math
 import re
+from difflib import SequenceMatcher
 from datetime import date, datetime, timedelta
 
 import gspread
@@ -4147,7 +4148,7 @@ def typed_food_matches(query):
     """Use literal name/alias containment, never discard amounts or meal text."""
     words = set(re.findall(r"\w+", query.casefold()))
     if not words or not any(any(char.isalpha() for char in word) for word in words):
-        return []
+        return [], False
     results = search_food_locations(query, limit=30)
     matches, exact = [], []
     for food in results:
@@ -4159,13 +4160,73 @@ def typed_food_matches(query):
             matches.append(food)
             if any(query.casefold().strip() == name.casefold().strip() for name in names):
                 exact.append(food)
-    return (exact or matches)[:12]
+    return (exact or matches)[:12], bool(exact)
 
 
-def typed_food_serving_prompt(chat_id, food):
-    update_conversation(
-        chat_id=chat_id, current_step="servings",
-        known_data={"typed_food_id": int(food["food_id"])}, missing_fields=[],
+def typed_food_pantry_matches(query):
+    """Suggest only close Pantry names; never interpret quantities as names."""
+    raw = re.findall(r"\w+", query.casefold())
+    if (not raw or len(raw) > 5 or any(word.isdigit() for word in raw)
+            or set(raw) & {"i", "had", "ate", "drank", "for", "with", "yesterday",
+                           "today", "lunch", "breakfast", "dinner", "snack", "serving",
+                           "servings", "oz", "grams", "cup", "cups"}):
+        return [], []
+    terms = normalized_food_tokens(query)
+    if not terms:
+        return [], []
+    def close(term, candidate):
+        return term == candidate or (
+            min(len(term), len(candidate)) >= 4
+            and SequenceMatcher(None, term, candidate).ratio() >= 0.82
+        )
+    ranked = []
+    for item in list_pantry_items():
+        names = " ".join(str(item.get(key) or "") for key in
+                         ("display_name", "canonical_name", "brand"))
+        tokens = normalized_food_tokens(names)
+        if not tokens or not all(any(close(term, token) for token in tokens) for term in terms):
+            continue
+        rank = (0 if terms <= tokens else 1, len(tokens - terms),
+                str(item.get("display_name") or "").casefold())
+        ranked.append((rank, item))
+    matches, missing, seen = [], [], set()
+    for _, item in sorted(ranked, key=lambda pair: pair[0]):
+        food_id = item.get("food_id")
+        food = get_food_location(int(food_id)) if food_id is not None else None
+        if not food or food.get("calories") is None:
+            missing.append(str(item["display_name"]))
+        elif food_id not in seen:
+            seen.add(food_id)
+            matches.append(food)
+    return matches[:8], missing[:5]
+
+
+def typed_food_context(data):
+    return {**quick_log_context(data), **{
+        key: data[key] for key in ("meal_category", "_entry_date", "restaurant")
+        if data.get(key) is not None
+    }}
+
+
+def typed_food_restart(chat_id, data, message=None):
+    context = typed_food_context(data)
+    if context.get("meal_category"):
+        start_conversation(chat_id=chat_id, conversation_type="food_meal",
+                           current_step="awaiting_food", known_data=context,
+                           missing_fields=[], original_message="")
+        send_telegram_msg(message or "Type another food for this meal, or reply Cancel.",
+                          chat_id=chat_id, remove_keyboard=True)
+    else:
+        prompt_natural_food_entry(chat_id)
+        if message:
+            send_telegram_msg(message, chat_id=chat_id)
+
+
+def typed_food_serving_prompt(chat_id, food, context):
+    start_conversation(
+        chat_id=chat_id, conversation_type="typed_food_entry", current_step="servings",
+        known_data={**typed_food_context(context), "typed_food_id": int(food["food_id"])},
+        missing_fields=[], original_message=food["canonical_name"],
     )
     send_telegram_msg(
         f"Saved food: {food['canonical_name']}\n"
@@ -4184,37 +4245,64 @@ def handle_typed_food_entry(chat_id, conversation, text):
     reply = text.strip()
     lowered = reply.casefold()
     if lowered in {"cancel", "exit", "quit", "close"}:
+        if data.get("_morning_food_review"):
+            target = parse_food_entry_date(data.get("_entry_date"))
+            cancel_conversation(chat_id)
+            if target == datetime.now(PACIFIC_TZ).date() - timedelta(days=1):
+                send_morning_food_review(target, chat_id=chat_id)
+                return True
+        elif category := data.get("_quick_log_category"):
+            show_quick_log(chat_id, category, last_entry=data.get("_quick_log_last"),
+                           save_entries=data.get("_quick_log_save_entries"))
+            return True
         cancel_conversation(chat_id)
         send_telegram_msg("Food entry cancelled. Nothing was logged.", chat_id=chat_id, remove_keyboard=True)
         return True
     if lowered == "back":
-        prompt_natural_food_entry(chat_id)
+        typed_food_restart(chat_id, data)
         return True
     if step == "awaiting_food":
         try:
-            matches = typed_food_matches(reply)
+            matches, exact = typed_food_matches(reply)
+            pantry_matches, missing_pantry = ([], []) if exact else typed_food_pantry_matches(reply)
         except Exception:
             logging.exception("Typed food library lookup failed")
             return False
-        if not matches:
+        if not matches and not pantry_matches:
+            if missing_pantry:
+                send_telegram_msg("Possible Pantry matches: " + ", ".join(missing_pantry)
+                                  + ". They need nutrition before logging. Send a Nutrition Facts photo or enter another food.",
+                                  chat_id=chat_id)
+                return True
             return False
-        if len(matches) == 1:
-            typed_food_serving_prompt(chat_id, matches[0])
+        if len(matches) == 1 and not pantry_matches:
+            typed_food_serving_prompt(chat_id, matches[0], data)
             return True
-        update_conversation(
-            chat_id=chat_id, current_step="choose_food",
-            known_data={"typed_food_ids": [int(food["food_id"]) for food in matches]},
-            missing_fields=[],
+        pantry_ids = {int(food["food_id"]) for food in pantry_matches}
+        choices = (pantry_matches + [food for food in matches if int(food["food_id"]) not in pantry_ids])[:12]
+        start_conversation(
+            chat_id=chat_id, conversation_type="typed_food_entry", current_step="choose_food",
+            known_data={**typed_food_context(data),
+                        "typed_food_ids": [int(food["food_id"]) for food in choices]},
+            missing_fields=[], original_message=reply,
         )
-        lines = ["Saved food matches — choose one:"]
-        for index, food in enumerate(matches, 1):
+        lines = ["Possible Pantry and saved food matches — choose one:" if pantry_matches
+                 else "Saved food matches — choose one:"]
+        for index, food in enumerate(choices, 1):
             lines.append(f"{index}. {food['canonical_name']} — "
                          f"{food.get('serving_description') or '1 serving'}, "
-                         f"{format_display_number(food['calories'])} cal")
-        send_telegram_msg("\n".join(lines) + "\nReply with a number, Back, or Cancel.", chat_id=chat_id)
+                         f"{format_display_number(food['calories'])} cal"
+                         + (" (Pantry)" if int(food["food_id"]) in pantry_ids else ""))
+        if missing_pantry:
+            lines.append("Pantry items needing nutrition: " + ", ".join(missing_pantry))
+        lines.append("Reply with a number, None of these, Back, or Cancel.")
+        send_telegram_msg("\n".join(lines), chat_id=chat_id)
         return True
     if step == "choose_food":
         ids = data.get("typed_food_ids") or []
+        if lowered in {"none", "none of these"}:
+            typed_food_restart(chat_id, data, "Try another food name, brand and amount, or send the nutrition label.")
+            return True
         food = None
         if lowered.isdigit() and 1 <= int(lowered) <= len(ids):
             food = get_food_location(ids[int(lowered) - 1])
@@ -4226,7 +4314,7 @@ def handle_typed_food_entry(chat_id, conversation, text):
         if not food or food.get("calories") is None:
             send_telegram_msg("Choose a number from the matching foods or reply Back.", chat_id=chat_id)
             return True
-        typed_food_serving_prompt(chat_id, food)
+        typed_food_serving_prompt(chat_id, food, data)
         return True
     if step == "servings":
         amount_text = {"half serving": "0.5", "½": "0.5", "1 serving": "1"}.get(lowered, lowered)
@@ -4239,11 +4327,11 @@ def handle_typed_food_entry(chat_id, conversation, text):
             return True
         food = get_food_location(int(data["typed_food_id"]))
         if not food or food.get("calories") is None:
-            prompt_natural_food_entry(chat_id)
-            send_telegram_msg("That saved food is no longer available. Search for another food.", chat_id=chat_id)
+            typed_food_restart(chat_id, data, "That saved food is no longer available. Search for another food.")
             return True
         now = datetime.now(PACIFIC_TZ)
-        meal = quick_log_meal(now)
+        meal = data.get("meal_category") or quick_log_meal(now)
+        target_date = parse_food_entry_date(data.get("_entry_date"), default=now.date())
         components = [{
             "role": "Food", "food_id": int(food["food_id"]),
             "canonical_name": food["canonical_name"], "restaurant": food.get("restaurant"),
@@ -4253,15 +4341,15 @@ def handle_typed_food_entry(chat_id, conversation, text):
         start_conversation(
             chat_id=chat_id, conversation_type="food_interpretation",
             current_step="nutrition_confirmation",
-            known_data={"food_name": food["canonical_name"], "quantity": quantity,
-                        "meal_category": meal, "_entry_date": now.date().isoformat(),
+            known_data={**typed_food_context(data), "food_name": food["canonical_name"], "quantity": quantity,
+                        "meal_category": meal, "_entry_date": target_date.isoformat(),
                         "_pending_components": components},
             missing_fields=[], original_message=food["canonical_name"],
         )
         message_id = send_telegram_msg(
             f"Serving: {food.get('serving_description') or '1 serving'}\n"
             f"Amount: {format_display_number(quantity)} serving(s)\n\n"
-            + format_pending_nutrition_confirmation(components, meal_category=meal, entry_date=now.date()),
+            + format_pending_nutrition_confirmation(components, meal_category=meal, entry_date=target_date),
             chat_id=chat_id,
         )
         if isinstance(message_id, int):
@@ -26027,24 +26115,17 @@ def process_telegram_update(update):
             )
             return
 
-        prompt_message_id = send_telegram_msg(
-            f"Anything else for {meal_category.title()}?\n"
-            "1. Yes\n"
-            "2. No",
-            chat_id=chat_id,
+        if lowered in {"cancel", "exit", "quit", "close", "back"}:
+            cancel_conversation(chat_id)
+            send_telegram_msg("Food entry closed. Nothing more was logged.", chat_id=chat_id)
+            return
+
+        # Text can be the next food directly; Yes remains available.
+        active_conversation = update_conversation(
+            chat_id=chat_id, current_step="awaiting_food",
+            known_data={"meal_category": meal_category, "restaurant": None,
+                        "_entry_date": entry_date.isoformat()}, missing_fields=[],
         )
-
-        if isinstance(prompt_message_id, int):
-            update_conversation(
-                chat_id=chat_id,
-                known_data={
-                    "_food_meal_prompt_message_id": (
-                        prompt_message_id
-                    ),
-                },
-            )
-
-        return
 
     if (
         active_conversation
@@ -26062,6 +26143,9 @@ def process_telegram_update(update):
             meal_context.get("_entry_date")
         )
 
+        if not restaurant_context and handle_typed_food_entry(chat_id, active_conversation, text):
+            return
+
         try:
             interpretation = interpret_food_message(text)
         except Exception:
@@ -26069,8 +26153,7 @@ def process_telegram_update(update):
                 "Additional meal food interpretation failed"
             )
             send_telegram_msg(
-                "I could not understand that food. "
-                "Please describe it again.",
+                "I couldn't interpret that food right now. Try the saved food name, brand and amount, or send a Nutrition Facts photo. Nothing was logged.",
                 chat_id=chat_id,
             )
             return
@@ -26091,7 +26174,7 @@ def process_telegram_update(update):
 
             if not saved_name_match.get("found"):
                 send_telegram_msg(
-                    "Please send the food you want to add.",
+                    "Please tell me the food name, brand and amount, or send a Nutrition Facts photo. Nothing was logged.",
                     chat_id=chat_id,
                 )
                 return
