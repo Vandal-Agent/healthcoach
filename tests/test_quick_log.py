@@ -167,3 +167,114 @@ class QuickLogTests(TestCase):
             ("breakfast", 2),
             {(f["meal_category"], f["quantity"]) for f in ledger.list_food_favorites()},
         )
+
+    def manage_snack(self):
+        self.open_log_food()
+        self.reply("Pick a favorite")
+        menu = self.reply("Snack")
+        self.assertIn(["Manage Favorites"], app.menu_reply_markup(menu)["keyboard"])
+        self.assertIn("Manage Favorites", self.reply("Manage Favorites"))
+        self.assertIn("Change default amount", self.reply("1"))
+
+    def test_manage_favorite_amount_changes_shortcut_not_log(self):
+        original = ledger.list_food_entries(entry_date="2026-11-07")
+        self.manage_snack()
+        self.assertIn("servings", self.reply("Change default amount"))
+        for invalid in ("0", "nan", "-2", "inf", "beer"):
+            self.reply(invalid)
+            self.assertEqual(ledger.list_food_favorites()[0]["quantity"], 1)
+        response = self.reply("0.5")
+        self.assertIn("Quick Log — Snack", response)
+        self.assertEqual(ledger.list_food_favorites()[0]["quantity"], 0.5)
+        self.assertEqual(ledger.list_food_entries(entry_date="2026-11-07"), original)
+        self.assertEqual(ledger.list_food_entries(entry_date="2026-11-08"), [])
+        self.sync.assert_not_called()
+        self.reply("1")
+        self.assertEqual(ledger.list_food_entries(entry_date="2026-11-08")[0]["quantity"], 0.5)
+
+    def test_manage_favorite_copy_and_move(self):
+        self.manage_snack()
+        self.reply("Copy to another meal menu")
+        self.assertIn("Quick Log — Snack", self.reply("Breakfast"))
+        self.assertEqual({f["meal_category"] for f in ledger.list_food_favorites()},
+                         {"afternoon snack", "breakfast"})
+        self.reply("Manage Favorites")
+        self.reply("1")
+        self.reply("Move to another meal menu")
+        self.assertIn("Quick Log — Snack", self.reply("Dinner"))
+        self.assertEqual({f["meal_category"] for f in ledger.list_food_favorites()},
+                         {"breakfast", "dinner"})
+        self.assertEqual(ledger.list_food_entries(entry_date="2026-11-08"), [])
+        self.sync.assert_not_called()
+
+    def test_manage_favorite_duplicate_move_preserves_both(self):
+        ledger.save_food_favorite(food_id=self.food["food_id"], quantity=1, meal_category="lunch")
+        self.manage_snack()
+        self.reply("Move to another meal menu")
+        self.assertIn("already", self.reply("Lunch").lower())
+        self.assertEqual({f["meal_category"] for f in ledger.list_food_favorites()},
+                         {"afternoon snack", "lunch"})
+        self.sync.assert_not_called()
+
+    def test_manage_favorite_remove_confirmation_and_back(self):
+        self.manage_snack()
+        self.assertIn("Confirm remove", self.reply("Remove favorite"))
+        self.assertEqual(len(ledger.list_food_favorites()), 1)
+        self.assertIn("Change default amount", self.reply("Back"))
+        self.assertEqual(len(ledger.list_food_favorites()), 1)
+        self.reply("Remove favorite")
+        self.assertIn("Quick Log — Snack", self.reply("Confirm remove"))
+        self.assertEqual(ledger.list_food_favorites(), [])
+        self.assertEqual(len(ledger.list_food_entries(entry_date="2026-11-07")), 1)
+        self.sync.assert_not_called()
+
+    def test_manage_favorites_back_retains_recent_receipt(self):
+        self.open_log_food()
+        self.reply("Pick a favorite")
+        self.reply("Snack")
+        self.reply("1")
+        self.reply("Manage Favorites")
+        self.assertIn("Undo | Change amount", self.reply("Back"))
+        self.reply("Undo")
+        self.assertEqual(ledger.list_food_entries(entry_date="2026-11-08"), [])
+
+    def test_manage_favorite_duplicate_amount_leaves_originals(self):
+        self.manage_snack()
+        ledger.save_food_favorite(food_id=self.food["food_id"], quantity=0.5, meal_category="afternoon snack")
+        self.reply("Change default amount")
+        self.assertIn("already", self.reply("0.5").lower())
+        self.assertEqual({f["quantity"] for f in ledger.list_food_favorites()}, {0.5, 1})
+        self.sync.assert_not_called()
+
+    def test_manage_favorite_missing_selection_does_not_edit_other(self):
+        self.manage_snack()
+        favorite = ledger.list_food_favorites()[0]
+        ledger.delete_food_favorite(favorite["food_favorite_id"])
+        ledger.save_food_favorite(food_id=self.food["food_id"], quantity=2, meal_category="afternoon snack")
+        self.assertIn("no longer", self.reply("Change default amount").lower())
+        self.assertEqual(ledger.list_food_favorites()[0]["quantity"], 2)
+        self.sync.assert_not_called()
+
+    def test_manage_copy_to_snack_avoids_duplicate_visible_shortcut(self):
+        ledger.delete_food_favorite(ledger.list_food_favorites()[0]["food_favorite_id"])
+        for meal in ("school snack", "breakfast"):
+            ledger.save_food_favorite(food_id=self.food["food_id"], quantity=1, meal_category=meal)
+        self.open_log_food()
+        self.reply("Pick a favorite")
+        self.reply("Breakfast")
+        self.reply("Manage Favorites")
+        self.reply("1")
+        self.reply("Copy to another meal menu")
+        self.assertIn("already", self.reply("Snack").lower())
+        self.assertEqual({f["meal_category"] for f in ledger.list_food_favorites()},
+                         {"school snack", "breakfast"})
+
+    def test_manage_empty_category_and_back(self):
+        self.open_log_food()
+        self.reply("Pick a favorite")
+        self.reply("Dinner")
+        self.assertIn("No favorites saved", self.reply("Manage Favorites"))
+        self.assertIn("Quick Log — Dinner", self.reply("Back"))
+        self.assertIn("Quick Log — choose a category", self.reply("Back"))
+        self.assertIn("Pick a favorite", self.reply("Back"))
+        self.sync.assert_not_called()

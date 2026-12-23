@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
+import math
 from typing import Any
 
 from food.database import (
@@ -630,6 +631,61 @@ def delete_food_favorite(food_favorite_id: int) -> bool:
         connection.commit()
 
     return bool(deleted)
+
+
+def manage_food_favorite(
+    food_favorite_id: int, *, action: str,
+    quantity: float | None = None, meal_category: str | None = None,
+) -> None:
+    """Modify one shortcut atomically; never modify the food or food ledger."""
+    if action not in {"amount", "move", "copy", "remove"}:
+        raise ValueError("Unsupported favorite action.")
+    initialize_database()
+    with get_connection(DATABASE_PATH) as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        favorite = connection.execute(
+            "SELECT * FROM food_favorites WHERE food_favorite_id = ?",
+            (int(food_favorite_id),),
+        ).fetchone()
+        if favorite is None:
+            raise ValueError("That favorite no longer exists.")
+        if action == "remove":
+            connection.execute(
+                "DELETE FROM food_favorites WHERE food_favorite_id = ?",
+                (int(food_favorite_id),),
+            )
+            return
+        amount = float(quantity) if action == "amount" and quantity is not None else favorite["quantity"]
+        if action == "amount" and (not math.isfinite(amount) or not 0 < amount <= 100):
+            raise ValueError("Enter an amount greater than zero and at most 100 servings.")
+        category = normalize_meal_category(meal_category) if action in {"move", "copy"} and meal_category else favorite["meal_category"]
+        if action in {"move", "copy"} and category == favorite["meal_category"]:
+            raise ValueError("Choose a different meal menu.")
+        snack_meals = ("before breakfast", "school snack", "afternoon snack", "dessert")
+        categories = snack_meals if category in snack_meals else (category,)
+        placeholders = ", ".join("?" for _ in categories)
+        duplicate = connection.execute(
+            f"""SELECT food_favorite_id FROM food_favorites
+                WHERE food_id = ? AND quantity = ? AND meal_category IN ({placeholders})
+                  AND food_favorite_id != ?""",
+            (favorite["food_id"], amount, *categories, favorite["food_favorite_id"]),
+        ).fetchone()
+        if duplicate:
+            raise ValueError("That food and amount are already saved in that menu. Nothing changed.")
+        timestamp = current_timestamp()
+        if action == "copy":
+            connection.execute(
+                """INSERT INTO food_favorites
+                   (food_id, quantity, meal_category, created_at, updated_at)
+                   VALUES (?, ?, ?, ?, ?)""",
+                (favorite["food_id"], amount, category, timestamp, timestamp),
+            )
+        else:
+            connection.execute(
+                """UPDATE food_favorites SET quantity = ?, meal_category = ?, updated_at = ?
+                   WHERE food_favorite_id = ?""",
+                (amount, category, timestamp, favorite["food_favorite_id"]),
+            )
 
 
 def get_daily_totals(

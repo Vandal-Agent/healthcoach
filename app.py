@@ -69,6 +69,7 @@ from food.ledger import (
     find_recent_duplicate_entry,
     get_daily_totals,
     list_food_favorites,
+    manage_food_favorite,
     list_food_entries,
     save_food_favorite_from_entry,
     update_food_entry,
@@ -341,10 +342,24 @@ def menu_reply_markup(message):
         rows = [["Breakfast", "Lunch"], ["Dinner", "Snack"], ["Back"]]
     elif message.startswith("Quick Log — choose a category:"):
         rows = [["Breakfast", "Lunch"], ["Dinner", "Snack"], ["Back", "Cancel"]]
+    elif message.startswith("Manage Favorites — "):
+        choices = re.findall(r"(?m)^(\d+)\. ", message)
+        rows = [choices[i:i + 4] for i in range(0, len(choices), 4)]
+        rows.append(["Back"])
+    elif message.startswith("Manage favorite:"):
+        rows = [["Change default amount"], ["Move to another meal menu"],
+                ["Copy to another meal menu"], ["Remove favorite"], ["Back"]]
+    elif message.startswith("Favorite destination:"):
+        rows = [["Breakfast", "Lunch"], ["Dinner", "Snack"], ["Back"]]
+    elif message.startswith("Remove favorite:"):
+        rows = [["Confirm remove", "Back"]]
+        one_time = True
     elif message.startswith("Quick Log — "):
         choices = re.findall(r"(?m)^(\d+)\. ", message)
         rows = [choices[i:i + 4] for i in range(0, len(choices), 4)]
         rows.append(["Other food", "Done", "Back"])
+        if "Manage Favorites" in message:
+            rows.append(["Manage Favorites"])
         if "Undo | Change amount | Save to Quick Log" in message:
             rows.extend([["Undo", "Change amount"], ["Save to Quick Log"]])
     elif "Undo this food entry?" in message:
@@ -10453,7 +10468,7 @@ def show_quick_log(
         serving = favorite["serving_description"]
         amount = serving if favorite["quantity"] == 1 else f"{quantity} × {serving}"
         lines.append(f"{index}. {quick_log_favorite_name(favorite)} — {amount}")
-    lines.extend(["", "Other food | Done | Back"])
+    lines.extend(["", "Other food | Done | Back", "Manage Favorites"])
     if last_entry:
         lines.append("Undo | Change amount | Save to Quick Log")
     start_conversation(
@@ -10540,7 +10555,142 @@ def return_from_quick_log_save(chat_id, data, last_entry, notice=None):
         )
 
 
+def show_manage_favorites(chat_id, data):
+    """Select a shortcut without ever creating a food entry."""
+    category = data["_quick_log_category"]
+    meals = QUICK_LOG_SNACK_MEALS if category == "Snack" else {category.lower()}
+    favorites = [f for f in list_food_favorites() if f["meal_category"] in meals]
+    lines = [f"Manage Favorites — {category}", "", "Choose a favorite to edit (nothing will be logged)."]
+    for index, favorite in enumerate(favorites, 1):
+        quantity = format_display_number(favorite["quantity"])
+        lines.append(f"{index}. {quick_log_favorite_name(favorite)} — {quantity} × {favorite['serving_description']}")
+    if not favorites:
+        lines.append("No favorites saved here yet.")
+    lines.extend(["", "Back"])
+    update_conversation(
+        chat_id=chat_id, current_step="quick_log_manage_pick",
+        known_data={"_manage_favorite_ids": [f["food_favorite_id"] for f in favorites],
+                    "_manage_favorite_id": None},
+    )
+    send_telegram_msg("\n".join(lines), chat_id=chat_id)
+
+
+def handle_manage_favorites(chat_id, step, reply, data):
+    category = data["_quick_log_category"]
+
+    def return_to_log(notice=None):
+        show_quick_log(
+            chat_id, category, notice=notice, last_entry=data.get("_quick_log_last"),
+            save_entries=data.get("_quick_log_save_entries", []),
+            from_main=bool(data.get("_quick_log_from_main")),
+        )
+
+    def advance(next_step, message, *, remove_keyboard=False, **extra):
+        update_conversation(chat_id=chat_id, current_step=next_step, known_data=extra)
+        send_telegram_msg(message, chat_id=chat_id, remove_keyboard=remove_keyboard)
+
+    by_id = {f["food_favorite_id"]: f for f in list_food_favorites()}
+    if step == "quick_log_manage_pick":
+        if reply in {"back", "cancel"}:
+            return_to_log()
+            return
+        ids = data.get("_manage_favorite_ids", [])
+        choice = int(reply) if reply.isascii() and reply.isdecimal() and len(reply) < 5 else 0
+        if not 1 <= choice <= len(ids):
+            show_manage_favorites(chat_id, data)
+            return
+        favorite = by_id.get(ids[choice - 1])
+        if favorite is None:
+            return_to_log("That favorite no longer exists.")
+            return
+    else:
+        favorite = by_id.get(data.get("_manage_favorite_id"))
+        if favorite is None:
+            return_to_log("That favorite no longer exists.")
+            return
+    name = quick_log_favorite_name(favorite)
+    favorite_id = favorite["food_favorite_id"]
+    amount = format_display_number(favorite["quantity"])
+    action_prompt = (
+        f"Manage favorite: {name}\nDefault amount: {amount} × {favorite['serving_description']}\n\n"
+        "Change default amount | Move to another meal menu | Copy to another meal menu | Remove favorite | Back"
+    )
+
+    def show_actions():
+        advance("quick_log_manage_action", action_prompt, _manage_favorite_id=favorite_id)
+
+    if step == "quick_log_manage_pick":
+        show_actions()
+        return
+    if reply in {"back", "cancel"}:
+        if step == "quick_log_manage_action":
+            show_manage_favorites(chat_id, data)
+        else:
+            show_actions()
+        return
+
+    if step == "quick_log_manage_action":
+        if reply == "change default amount":
+            advance("quick_log_manage_amount",
+                    f"Enter the new default amount in servings for {name} (for example 0.5 or 2), or Back.",
+                    remove_keyboard=True)
+        elif reply in {"move to another meal menu", "copy to another meal menu"}:
+            action = "move" if reply.startswith("move") else "copy"
+            advance(f"quick_log_manage_{action}",
+                    f"Favorite destination: {action.title()} {name} to which meal menu?\nBreakfast | Lunch | Dinner | Snack | Back")
+        elif reply == "remove favorite":
+            advance("quick_log_manage_remove",
+                    f"Remove favorite: {name} ({amount} × {favorite['serving_description']})?\n"
+                    "This removes only the shortcut, not any past food logs.\nConfirm remove | Back")
+        else:
+            show_actions()
+        return
+
+    action = step.removeprefix("quick_log_manage_")
+    kwargs = {}
+    if action == "amount":
+        try:
+            quantity = float(reply)
+            if not math.isfinite(quantity) or not 0 < quantity <= 100:
+                raise ValueError
+        except ValueError:
+            send_telegram_msg("Enter an amount greater than zero and at most 100 servings, or Back.",
+                              chat_id=chat_id, remove_keyboard=True)
+            return
+        kwargs["quantity"] = quantity
+        notice = f"Changed {name}'s default amount to {format_display_number(quantity)} servings."
+    elif action in {"move", "copy"}:
+        destination = quick_log_category_choice(reply)
+        if destination is None or destination == category:
+            send_telegram_msg(
+                f"Favorite destination: Choose a different meal menu for {name}.",
+                chat_id=chat_id,
+            )
+            return
+        kwargs["meal_category"] = destination.lower()
+        notice = f"{'Moved' if action == 'move' else 'Copied'} {name} to {destination} Quick Log."
+    elif action == "remove":
+        if reply != "confirm remove":
+            send_telegram_msg(f"Remove favorite: {name}? Confirm remove | Back", chat_id=chat_id)
+            return
+        notice = f"Removed {name} from {category} Quick Log."
+    else:
+        return_to_log("Select Manage Favorites to try again.")
+        return
+    try:
+        manage_food_favorite(favorite_id, action=action, **kwargs)
+    except ValueError as error:
+        notice = str(error)
+    return_to_log(notice)
+
+
 def handle_quick_log_menu(chat_id, step, reply, data):
+    if step.startswith("quick_log_manage_"):
+        handle_manage_favorites(chat_id, step, reply, data)
+        return
+    if step == "quick_log_list" and reply == "manage favorites":
+        show_manage_favorites(chat_id, data)
+        return
     if step == "quick_log_category":
         if reply == "back":
             from_main = bool(data.get("_quick_log_from_main"))
@@ -12057,7 +12207,8 @@ def process_telegram_update(update):
         lowered = text.lower().strip()
         today = datetime.now(PACIFIC_TZ).date()
 
-        if current_step in {"quick_log_save_pick", "quick_log_save_category"} and lowered == "cancel":
+        if (current_step in {"quick_log_save_pick", "quick_log_save_category"}
+            or (current_step or "").startswith("quick_log_manage_")) and lowered == "cancel":
             handle_quick_log_menu(chat_id, current_step, lowered, known_data)
             return
 
