@@ -334,12 +334,16 @@ def build_food_coaching_data(
         if breakfast_notes:
             flags.append("breakfast_issue")
     else:
-        notes.append(
-            "No foods were recorded in the Food Ledger for "
-            "this day, so calorie balance and nutrition "
-            "coaching were not calculated."
-        )
-        flags.append("food_log_missing")
+        if data.get("entry_count"):
+            notes.append("The food log may be incomplete, so calorie balance and nutrition coaching were not calculated.")
+            flags.append("food_log_incomplete")
+        else:
+            notes.append(
+                "No foods were recorded in the Food Ledger for "
+                "this day, so calorie balance and nutrition "
+                "coaching were not calculated."
+            )
+            flags.append("food_log_missing")
 
     steps_note = _build_steps_note(steps)
     if steps_note:
@@ -441,6 +445,8 @@ def format_food_coaching_message(
 
     if food_data_complete:
         message.append(f"Calories: {calories:.0f}")
+    elif food_entry_count:
+        message.append(f"Calories logged: {calories:.0f} (not yet reviewed)")
     else:
         message.append(
             "Food log: no foods recorded for the day"

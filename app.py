@@ -2914,49 +2914,128 @@ def run_130_goal_check():
     return send_telegram_msg("1:30 check\n" + "\n".join(messages))
 
 
+MORNING_FOOD_REVIEW_THRESHOLD = 1500
+MORNING_FOOD_REVIEW_MEALS = (
+    ("Breakfast", "breakfast"), ("Morning snack", "school snack"),
+    ("Lunch", "lunch"), ("Afternoon snack", "afternoon snack"),
+    ("Dinner", "dinner"), ("Dessert", "dessert"),
+    ("Before breakfast", "before breakfast"),
+)
+
+
+def morning_food_review_markup(target_date):
+    prefix = f"mfr:{target_date.isoformat()}:"
+    buttons = [
+        {"text": label, "callback_data": prefix + meal.replace(" ", "_")}
+        for label, meal in MORNING_FOOD_REVIEW_MEALS
+    ]
+    return {"inline_keyboard": [
+        *[buttons[i:i+2] for i in range(0, len(buttons), 2)],
+        [{"text": "Nothing missing", "callback_data": prefix + "done"}],
+    ]}
+
+
+def send_morning_food_review(target_date, *, chat_id=None, coaching=None, totals=None):
+    if totals is None:
+        totals = get_daily_totals(target_date)
+    calories = format_display_number(totals.get("calories", 0), decimals=1)
+    prompt = (
+        f"Food review — {target_date.strftime('%a %b %d, %Y')}\n"
+        f"Calories logged: {calories}\n"
+        "Did you forget to record anything? Choose a meal or Nothing missing."
+    )
+    return send_telegram_msg(
+        f"{coaching}\n\n{prompt}" if coaching else prompt,
+        chat_id=chat_id, reply_markup=morning_food_review_markup(target_date),
+    )
+
+
+def handle_morning_food_review_callback(callback):
+    message = callback.get("message") or {}
+    chat = message.get("chat") or {}
+    chat_id = chat.get("id")
+    if (not CHAT_ID or chat_id is None or chat.get("type") != "private"
+            or str(chat_id) != str(CHAT_ID)
+            or str((callback.get("from") or {}).get("id")) != str(chat_id)):
+        return
+    code = callback.get("data")
+    if not isinstance(code, str):
+        return
+    match = re.fullmatch(r"mfr:(\d{4}-\d{2}-\d{2}):([a-z_]+)", code)
+    if not match:
+        return
+    answer_food_receipt_callback(callback.get("id"))
+    try:
+        target_date = date.fromisoformat(match.group(1))
+    except ValueError:
+        return
+    if target_date != datetime.now(PACIFIC_TZ).date() - timedelta(days=1):
+        send_telegram_msg("That food review was for an earlier day and has expired.", chat_id=chat_id)
+        return
+    action = match.group(2)
+    if action == "done":
+        active = get_active_conversation(chat_id) or {}
+        context = active.get("known_data") or {}
+        if context.get("_morning_food_review") and context.get("_entry_date") == target_date.isoformat():
+            cancel_conversation(chat_id)
+        totals = get_daily_totals(target_date)
+        close_food_receipt_choice(chat_id, message.get("message_id"))
+        send_telegram_msg(
+            f"Food review complete for {target_date.strftime('%a %b %d')}. "
+            f"Calories logged: {format_display_number(totals.get('calories', 0), decimals=1)}.",
+            chat_id=chat_id,
+        )
+        return
+    meal = action.replace("_", " ")
+    if meal not in {meal for _, meal in MORNING_FOOD_REVIEW_MEALS}:
+        return
+    start_conversation(
+        chat_id=chat_id, conversation_type="food_meal", current_step="awaiting_food",
+        known_data={"meal_category": meal, "_entry_date": target_date.isoformat(),
+                    "_morning_food_review": True},
+        missing_fields=[],
+    )
+    send_telegram_msg(
+        f"Adding food to {meal.title()} for yesterday ({target_date.strftime('%a %b %d')}).\n"
+        "Type what you ate, including the amount. Reply Cancel to cancel.",
+        chat_id=chat_id, remove_keyboard=True,
+    )
+
+
 def send_food_coaching_for_yesterday():
     today_date = datetime.now(PACIFIC_TZ).date()
     yesterday_date = today_date - timedelta(days=1)
 
-    yesterday_row = get_row_for_date(yesterday_date)
-    yesterday = row_to_metrics(yesterday_row)
-
-    if not yesterday:
-        logging.info(
-            "Skipping food coaching: no yesterday row found"
-        )
-        return False
-
-    entries = list_food_entries(
-        entry_date=yesterday_date
-    )
+    entries = list_food_entries(entry_date=yesterday_date)
     totals = get_daily_totals(yesterday_date)
-    food_data = build_food_ledger_coaching_data(
-        entries,
-        totals,
-    )
-
-    today_row = get_row_for_date(today_date)
-    today_metrics = row_to_metrics(today_row)
-
-    recent_weight_avg = get_recent_average_weight(
-        today_date
-    )
-    weight_today = (
-        today_metrics["weight"]
-        if (
-            today_metrics
-            and today_metrics["weight"] is not None
-        )
-        else yesterday["weight"]
-    )
-    sleep_today = (
-        today_metrics["sleep_hours"]
-        if today_metrics
-        else None
-    )
+    needs_review = totals.get("calories", 0) < MORNING_FOOD_REVIEW_THRESHOLD
+    if needs_review:
+        try:
+            yesterday = row_to_metrics(get_row_for_date(yesterday_date))
+        except Exception:
+            logging.warning("Previous-day wearable metrics unavailable for food review")
+            yesterday = None
+        if not yesterday:
+            return send_morning_food_review(yesterday_date, totals=totals)
+    else:
+        yesterday = row_to_metrics(get_row_for_date(yesterday_date))
+        if not yesterday:
+            logging.info("Skipping food coaching: no yesterday row found")
+            return False
+    food_data = build_food_ledger_coaching_data(entries, totals)
+    if needs_review:
+        food_data["food_data_complete"] = False
 
     try:
+        today_row = get_row_for_date(today_date)
+        today_metrics = row_to_metrics(today_row)
+        recent_weight_avg = get_recent_average_weight(today_date)
+        weight_today = (
+            today_metrics["weight"]
+            if today_metrics and today_metrics["weight"] is not None
+            else yesterday["weight"]
+        )
+        sleep_today = today_metrics["sleep_hours"] if today_metrics else None
         msg = build_food_coaching(
             total_burn=yesterday["total_cals"],
             steps=yesterday["steps"],
@@ -2968,12 +3047,16 @@ def send_food_coaching_for_yesterday():
             ),
             food_data=food_data,
         )
+        if needs_review:
+            return send_morning_food_review(yesterday_date, coaching=msg, totals=totals)
         return send_telegram_msg(msg)
     except Exception as error:
         logging.error(
             "Food coaching error: %s",
             error,
         )
+        if needs_review:
+            return send_morning_food_review(yesterday_date, totals=totals)
         return False
 
 def send_midday_update():
@@ -10090,7 +10173,7 @@ QUICK_LOG_SNACK_MEALS = {"before breakfast", "school snack", "afternoon snack", 
 def quick_log_context(data):
     return {
         key: data[key]
-        for key in ("_quick_log_category", "_quick_log_last", "_quick_log_save_entries")
+        for key in ("_quick_log_category", "_quick_log_last", "_quick_log_save_entries", "_morning_food_review")
         if key in data
     }
 
@@ -10944,7 +11027,11 @@ def show_healthcoach_home(chat_id, original_message):
 
 def process_telegram_update(update):
     if update.get("callback_query"):
-        handle_food_receipt_callback(update["callback_query"])
+        callback = update["callback_query"]
+        if str(callback.get("data") or "").startswith("mfr:"):
+            handle_morning_food_review_callback(callback)
+        else:
+            handle_food_receipt_callback(callback)
         return
     message = update.get("message") or update.get("edited_message") or {}
     if not message:
@@ -11601,6 +11688,17 @@ def process_telegram_update(update):
 
     active_conversation = get_active_conversation(chat_id)
     forced_food_entry_date = None
+
+    if active_conversation and lowered_text in {"cancel", "back", "exit", "quit", "close"}:
+        review_context = active_conversation.get("known_data") or {}
+        if review_context.get("_morning_food_review"):
+            target_date = parse_food_entry_date(review_context.get("_entry_date"))
+            cancel_conversation(chat_id)
+            if target_date == datetime.now(PACIFIC_TZ).date() - timedelta(days=1):
+                send_morning_food_review(target_date, chat_id=chat_id)
+            else:
+                send_telegram_msg("Food entry cancelled. Nothing was logged.", chat_id=chat_id)
+            return
 
     if active_conversation and active_conversation.get("conversation_type") == "label_preview_action":
         handle_label_preview_action(active_conversation, text, chat_id)
@@ -25407,6 +25505,13 @@ def process_telegram_update(update):
                 return
 
             complete_conversation(chat_id)
+
+            if known_data.get("_morning_food_review"):
+                if target_entry_date == datetime.now(PACIFIC_TZ).date() - timedelta(days=1):
+                    send_morning_food_review(target_entry_date, chat_id=chat_id)
+                else:
+                    send_telegram_msg(format_daily_food_totals(target_entry_date), chat_id=chat_id)
+                return
 
             start_conversation(
                 chat_id=chat_id,
