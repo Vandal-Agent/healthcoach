@@ -73,7 +73,7 @@ class QuickLogTests(TestCase):
         self.open_log_food()
         self.assertIn("Send the food naturally", self.reply("Type what I ate"))
         self.assertTrue(self.send.call_args.kwargs["remove_keyboard"])
-        self.assertIsNone(conversation_engine.get_active_conversation(123))
+        self.assertEqual(conversation_engine.get_active_conversation(123)["conversation_type"], "typed_food_entry")
         self.assertEqual(ledger.list_food_entries(entry_date="2026-11-08"), [])
         self.sync.assert_not_called()
 

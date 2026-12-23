@@ -4129,13 +4129,146 @@ def healthcoach_log_food_menu_text() -> str:
 
 
 def prompt_natural_food_entry(chat_id) -> None:
-    cancel_conversation(chat_id)
+    start_conversation(
+        chat_id=chat_id, conversation_type="typed_food_entry",
+        current_step="awaiting_food", known_data={}, missing_fields=[],
+        original_message="",
+    )
     send_telegram_msg(
-        "Send the food naturally, including the meal.\n\n"
-        "Example: For lunch I had a turkey sandwich.",
+        "Send the food naturally, including the meal, or type a saved food name.\n\n"
+        "Example: For lunch I had a turkey sandwich.\n"
+        "Reply Cancel to leave.",
         chat_id=chat_id,
         remove_keyboard=True,
     )
+
+
+def typed_food_matches(query):
+    """Use literal name/alias containment, never discard amounts or meal text."""
+    words = set(re.findall(r"\w+", query.casefold()))
+    if not words or not any(any(char.isalpha() for char in word) for word in words):
+        return []
+    results = search_food_locations(query, limit=30)
+    matches, exact = [], []
+    for food in results:
+        if food.get("calories") is None:
+            continue
+        names = [str(food.get("canonical_name") or "")]
+        names.extend(str(food.get("aliases") or "").split(" | "))
+        if any(words <= set(re.findall(r"\w+", name.casefold())) for name in names):
+            matches.append(food)
+            if any(query.casefold().strip() == name.casefold().strip() for name in names):
+                exact.append(food)
+    return (exact or matches)[:12]
+
+
+def typed_food_serving_prompt(chat_id, food):
+    update_conversation(
+        chat_id=chat_id, current_step="servings",
+        known_data={"typed_food_id": int(food["food_id"])}, missing_fields=[],
+    )
+    send_telegram_msg(
+        f"Saved food: {food['canonical_name']}\n"
+        f"One serving: {food.get('serving_description') or '1 serving'} — "
+        f"{format_display_number(food['calories'])} calories\n\n"
+        "How many servings did you eat? Reply 1, 0.5, or another amount.\n"
+        "Reply Back to choose another food or Cancel.",
+        chat_id=chat_id,
+    )
+
+
+def handle_typed_food_entry(chat_id, conversation, text):
+    """Return False only for an unmatched natural-language food description."""
+    step = conversation.get("current_step")
+    data = conversation.get("known_data") or {}
+    reply = text.strip()
+    lowered = reply.casefold()
+    if lowered in {"cancel", "exit", "quit", "close"}:
+        cancel_conversation(chat_id)
+        send_telegram_msg("Food entry cancelled. Nothing was logged.", chat_id=chat_id, remove_keyboard=True)
+        return True
+    if lowered == "back":
+        prompt_natural_food_entry(chat_id)
+        return True
+    if step == "awaiting_food":
+        try:
+            matches = typed_food_matches(reply)
+        except Exception:
+            logging.exception("Typed food library lookup failed")
+            return False
+        if not matches:
+            return False
+        if len(matches) == 1:
+            typed_food_serving_prompt(chat_id, matches[0])
+            return True
+        update_conversation(
+            chat_id=chat_id, current_step="choose_food",
+            known_data={"typed_food_ids": [int(food["food_id"]) for food in matches]},
+            missing_fields=[],
+        )
+        lines = ["Saved food matches — choose one:"]
+        for index, food in enumerate(matches, 1):
+            lines.append(f"{index}. {food['canonical_name']} — "
+                         f"{food.get('serving_description') or '1 serving'}, "
+                         f"{format_display_number(food['calories'])} cal")
+        send_telegram_msg("\n".join(lines) + "\nReply with a number, Back, or Cancel.", chat_id=chat_id)
+        return True
+    if step == "choose_food":
+        ids = data.get("typed_food_ids") or []
+        food = None
+        if lowered.isdigit() and 1 <= int(lowered) <= len(ids):
+            food = get_food_location(ids[int(lowered) - 1])
+        else:
+            named = [record for i in ids if (record := get_food_location(i))
+                     and str(record.get("canonical_name") or "").casefold() == lowered]
+            if len(named) == 1:
+                food = named[0]
+        if not food or food.get("calories") is None:
+            send_telegram_msg("Choose a number from the matching foods or reply Back.", chat_id=chat_id)
+            return True
+        typed_food_serving_prompt(chat_id, food)
+        return True
+    if step == "servings":
+        amount_text = {"half serving": "0.5", "½": "0.5", "1 serving": "1"}.get(lowered, lowered)
+        try:
+            quantity = float(amount_text)
+        except (TypeError, ValueError):
+            quantity = 0
+        if not math.isfinite(quantity) or quantity <= 0 or quantity > 100:
+            send_telegram_msg("Enter a serving amount greater than 0 and no more than 100 (for example 0.5 or 1).", chat_id=chat_id)
+            return True
+        food = get_food_location(int(data["typed_food_id"]))
+        if not food or food.get("calories") is None:
+            prompt_natural_food_entry(chat_id)
+            send_telegram_msg("That saved food is no longer available. Search for another food.", chat_id=chat_id)
+            return True
+        now = datetime.now(PACIFIC_TZ)
+        meal = quick_log_meal(now)
+        components = [{
+            "role": "Food", "food_id": int(food["food_id"]),
+            "canonical_name": food["canonical_name"], "restaurant": food.get("restaurant"),
+            "quantity": quantity, "calories": food["calories"], "protein_g": food.get("protein_g"),
+            "verification_source": food.get("verification_source"),
+        }]
+        start_conversation(
+            chat_id=chat_id, conversation_type="food_interpretation",
+            current_step="nutrition_confirmation",
+            known_data={"food_name": food["canonical_name"], "quantity": quantity,
+                        "meal_category": meal, "_entry_date": now.date().isoformat(),
+                        "_pending_components": components},
+            missing_fields=[], original_message=food["canonical_name"],
+        )
+        message_id = send_telegram_msg(
+            f"Serving: {food.get('serving_description') or '1 serving'}\n"
+            f"Amount: {format_display_number(quantity)} serving(s)\n\n"
+            + format_pending_nutrition_confirmation(components, meal_category=meal, entry_date=now.date()),
+            chat_id=chat_id,
+        )
+        if isinstance(message_id, int):
+            update_conversation(chat_id=chat_id, known_data={"_nutrition_prompt_message_id": message_id})
+        return True
+    prompt_natural_food_entry(chat_id)
+    return True
 
 
 def healthcoach_food_menu_text() -> str:
@@ -11688,6 +11821,12 @@ def process_telegram_update(update):
 
     active_conversation = get_active_conversation(chat_id)
     forced_food_entry_date = None
+    typed_food_entry = bool(active_conversation and active_conversation.get("conversation_type") == "typed_food_entry")
+    if typed_food_entry:
+        if handle_typed_food_entry(chat_id, active_conversation, text):
+            return
+        # Preserve the explicit entry context until a food is interpreted successfully.
+        active_conversation = None
 
     if active_conversation and lowered_text in {"cancel", "back", "exit", "quit", "close"}:
         review_context = active_conversation.get("known_data") or {}
@@ -27821,6 +27960,12 @@ def process_telegram_update(update):
     except Exception:
         logging.exception("Food interpretation failed")
 
+    if typed_food_entry:
+        send_telegram_msg(
+            "I couldn't match that food. Try another saved food name or describe what you ate, including the amount. Reply Cancel to leave.",
+            chat_id=chat_id,
+        )
+        return
     send_telegram_msg(build_help_message(), chat_id=chat_id)
 
 
