@@ -1,0 +1,57 @@
+"""Run the mobile HealthCoach preview with disposable sample data only.
+
+Usage: python -m scripts.private_web_preview
+The temporary database is destroyed on exit; no network APIs are called.
+"""
+from contextlib import ExitStack, contextmanager
+from datetime import datetime
+from pathlib import Path
+from secrets import token_urlsafe
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+from werkzeug.security import generate_password_hash
+from food import database, finder, ledger, library, pantry, goals
+from private_web import create_app, PACIFIC
+
+@contextmanager
+def preview_app():
+    with ExitStack() as stack:
+        root = Path(stack.enter_context(TemporaryDirectory(prefix="healthcoach-preview-")))
+        for module in (database, finder, ledger, library, pantry, goals):
+            stack.enter_context(patch.object(module, "DATABASE_PATH", root / "food.db"))
+        database.initialize_database(root / "food.db")
+        day = datetime.now(PACIFIC).date()
+        for name, serving, cal, protein, meal, logged in (
+            ("Homemade protein bar", "1 bar", 218, 12, "breakfast", True),
+            ("Apple", "1 medium apple", 95, .5, "breakfast", True),
+            ("Turkey sandwich", "1 sandwich", 340, 25, "lunch", True),
+            ("Trail mix", "1 bag (60 g)", 320, 10, "lunch", True),
+            ("Tortilla pizza", "1 pizza", 580, 30, "dinner", False),
+            ("Home salad", "1 serving", 135, 4, "dinner", False),
+            ("Pumpkin seeds", "30 g", 180, 8, "afternoon snack", False)):
+            f = library.add_food_with_nutrition(canonical_name=name,
+                serving_description=serving, serving_amount=1, serving_unit="serving",
+                verification_status="verified", verification_source="user_label",
+                calories=cal, protein_g=protein)["food"]["food_id"]
+            pantry.add_pantry_item(display_name=name,food_id=f)
+            ledger.save_food_favorite(food_id=f, quantity=1, meal_category=meal)
+            if logged:
+                ledger.add_food_entry(entry_date=day, meal_category=meal, food_id=f, quantity=1, logging_source="manual")
+        readings = {"steps":5240,"total_cals":1450,"active_cals":320,"sleep_hours":7.25,
+                    "exercise_minutes":24,"rhr":63}
+        # Deliberate demo goal, never stored in real records.
+        stack.enter_context(patch.object(goals,"get_latest_weight_goal_calculation",
+            return_value={"calorie_target_low":1800,"calorie_target_high":1950}))
+        password = token_urlsafe(18)
+        web = create_app(secret=token_urlsafe(48), password_hash=generate_password_hash(password),
+            metrics=lambda d:readings if d==day else {}, today=lambda:day, sync=lambda d:None,
+            secure=False, preview=True, sync_status=lambda:"Sample sync · 8:15 AM")
+        yield web, password
+
+def run():
+    with preview_app() as (web, password):
+        print(f"Sample-only preview password: {password}",flush=True)
+        web.run(host="127.0.0.1", port=5080, debug=False, use_reloader=False)
+
+if __name__ == "__main__":
+    run()

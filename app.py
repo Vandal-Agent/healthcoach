@@ -1833,6 +1833,11 @@ def sync_food_ledger_totals_to_sheet(target_date):
     Recalculate one day's nutrition from the Food Ledger and
     overwrite only Dietary Cals and Protein in the Health Tracker.
     """
+    with HEALTH_ROW_LOCK:
+        return _sync_food_ledger_totals_to_sheet_unlocked(target_date)
+
+
+def _sync_food_ledger_totals_to_sheet_unlocked(target_date):
     totals = get_daily_totals(target_date)
 
     dietary_cals = round(
@@ -1861,12 +1866,9 @@ def sync_food_ledger_totals_to_sheet(target_date):
         )
 
         logging.info(
-            "Synced Food Ledger nutrition to row %s for %s: "
-            "calories=%s protein=%s",
+            "Synced Food Ledger nutrition to row %s for %s",
             row_index,
             date_str,
-            dietary_cals,
-            protein,
         )
 
     else:
@@ -1895,11 +1897,8 @@ def sync_food_ledger_totals_to_sheet(target_date):
         sheet.append_row(row)
 
         logging.info(
-            "Created Health Tracker row from Food Ledger for %s: "
-            "calories=%s protein=%s",
+            "Created Health Tracker row from Food Ledger for %s",
             date_str,
-            dietary_cals,
-            protein,
         )
 
     return {
@@ -28821,6 +28820,11 @@ if __name__ == "__main__":
 
     t2 = threading.Thread(target=scheduler_loop, daemon=True)
     t2.start()
+
+    if os.environ.get("HEALTH_PRIVATE_WEB_ENABLED") == "1":
+        import sys
+        from private_web_runtime import start_private_listener
+        start_private_listener(sys.modules[__name__], os.environ)
 
     logging.info("HealthCoach server starting")
     app.run(host="0.0.0.0", port=5000)

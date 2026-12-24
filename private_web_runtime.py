@@ -1,0 +1,42 @@
+"""Opt-in production entry point for the separate private loopback listener."""
+import logging
+import re
+import threading
+from private_web import create_app
+
+def make_live_app(bot, env):
+    if env.get("HEALTH_PRIVATE_WEB_ENABLED") != "1":
+        return None
+    host = env.get("HEALTH_PRIVATE_WEB_HOST","")
+    if not re.fullmatch(r"[a-zA-Z0-9](?:[a-zA-Z0-9.-]*[a-zA-Z0-9])?",host) or "." not in host:
+        raise ValueError("A dedicated HTTPS hostname is required.")
+    secret = env.get("HEALTH_PRIVATE_WEB_SECRET", "")
+    password_hash = env.get("HEALTH_PRIVATE_WEB_PASSWORD_HASH", "")
+    if len(secret) < 32 or not password_hash:
+        raise ValueError("Private web credentials are missing.")
+    def metrics(day):
+        rows = bot.get_recent_rows_read_only(reference_date=day,days_back=0)
+        return bot.row_to_metrics(rows[-1]) if rows else None
+    web = create_app(secret=secret,password_hash=password_hash,metrics=metrics,
+        sync=bot.sync_food_ledger_totals_to_sheet,mutation_lock=bot.TELEGRAM_UPDATE_LOCK,
+        sync_status=bot.format_last_apple_health_sync,secure=True)
+    web.config["TRUSTED_HOSTS"] = [host]
+    return web
+
+def start_private_listener(bot, env):
+    """Start only on explicit opt-in; failures do not stop the Telegram service."""
+    if env.get("HEALTH_PRIVATE_WEB_ENABLED") != "1":
+        return None
+    try:
+        web = make_live_app(bot, env)
+        from waitress import create_server
+        server = create_server(web, host="127.0.0.1", port=5080,
+            threads=2, trusted_proxy="127.0.0.1",
+            trusted_proxy_headers={"x-forwarded-proto"}, clear_untrusted_proxy_headers=True)
+        thread = threading.Thread(target=server.run,daemon=True,name="private-healthcoach-web")
+        thread.start()
+        logging.info("Private HealthCoach web listener started on loopback.")
+        return server
+    except Exception:
+        logging.error("Private HealthCoach web listener unavailable; Telegram remains enabled.")
+        return None

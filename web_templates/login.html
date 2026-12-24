@@ -1,0 +1,4 @@
+{% extends "base.html" %}{% block content %}
+<section class="card login"><p class="eyebrow">YOUR PRIVATE HEALTH SPACE</p><h1>Welcome back</h1><p>Sign in to see your HealthCoach dashboard.</p>
+{% if error %}<p role="alert" class="notice warning">{{ error }}</p>{% endif %}
+<form method="post"><input type="hidden" name="csrf" value="{{ csrf() }}"><label for="password">Password</label><input id="password" type="password" name="password" autocomplete="current-password" required><button class="primary">Sign in</button></form></section>{% endblock %}
