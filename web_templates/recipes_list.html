@@ -1,0 +1,5 @@
+{% extends "base.html" %}{% block content %}
+<a class="back" href="{{ url_for('home') }}">← Back to report</a>
+<div class="heading"><div><h1>Saved recipes</h1><p>Browse your recipes and nutrition per serving.</p></div>{% if writable %}<a class="button" href="{{ url_for('recipe_create') }}">Create recipe</a>{% endif %}</div>
+{% for recipe in recipes %}<section class="card"><div class="row"><div><h3>{{ recipe.canonical_name }}</h3><p>{{ fmt(recipe.calories) }} kcal · {{ fmt(recipe.protein_g) }} g protein per serving</p><small>Makes {{ fmt(recipe.yield_servings) }} servings{% if recipe.verification_status != 'verified' %} · Estimated nutrition{% endif %}</small></div><a class="button" href="{{ url_for('recipe_detail',recipe_id=recipe.saved_recipe_id) }}">View</a></div></section>{% else %}<p class="muted">No saved recipes yet.</p>{% endfor %}
+{% endblock %}

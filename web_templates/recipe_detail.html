@@ -1,0 +1,12 @@
+{% extends "base.html" %}{% block content %}
+<a class="back" href="{{ url_for('recipes_list') }}">← Saved recipes</a>
+<h1>{{ recipe.canonical_name }}</h1><p>{{ recipe.summary }}</p>
+{% if writable and active %}<div class="tool-links"><a class="button" href="{{ url_for('recipe_log',recipe_id=recipe.saved_recipe_id) }}">Log recipe</a>{% if linked_ok %}<a class="button" href="{{ url_for('recipe_edit',recipe_id=recipe.saved_recipe_id) }}">Edit ingredients</a>{% endif %}</div>{% endif %}
+{% if not active %}<div class="notice warning">The linked food is unavailable for logging or recalculation.</div>{% endif %}
+{% if not linked_ok %}<div class="notice warning">Older recipe: the original ingredient nutrition links are incomplete. You can view and log its saved nutrition, but ingredient recalculation is disabled. Create a new recipe to calculate from saved foods.</div>{% endif %}
+<section class="card"><h2>Nutrition per serving</h2><p>Makes {{ fmt(recipe.yield_servings) }} servings. {% if recipe.verification_status != 'verified' %}Estimated nutrition.{% endif %}</p>
+{% for label,field,unit in nutrients %}<p><strong>{{ label }}</strong>: {% if recipe[field] is not none %}{{ fmt(recipe[field]) }} {{ unit }}{% else %}Not recorded{% endif %}</p>{% endfor %}{% if recipe.estimate_notes %}<p class="muted">{{ recipe.estimate_notes }}</p>{% endif %}</section>
+<section class="card"><h2>Ingredients</h2>{% if linked_ok %}<ul>{% for item in linked %}<li>{{ item.amount_description }} — {{ item.canonical_name }}</li>{% endfor %}</ul>{% else %}<ul>{% for item in recipe.ingredients %}<li>{{ item.amount }} — {{ item.name }}</li>{% endfor %}</ul>{% endif %}</section>
+<section class="card"><h2>Preparation</h2><ol>{% for step in recipe.preparation_steps %}<li>{{ step }}</li>{% endfor %}</ol></section>
+{% if writable %}<a class="quiet" href="{{ url_for('recipe_remove',recipe_id=recipe.saved_recipe_id) }}">Remove from Saved Recipes</a>{% endif %}
+{% endblock %}

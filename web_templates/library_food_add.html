@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% from "library_forms.html" import hidden, nutrition_fields %}
+{% block content %}
+<a class="back" href="{{ url_for('library_view') }}">← Food Library</a>
+<h1>Add food</h1><p>Save nutrition for a new food. This does not log food or automatically add it to Pantry.</p>
+<form class="card" method="post">
+  {{ hidden(csrf,action) }}
+  <label for="name">Food name</label><input name="name" id="name" minlength="2" maxlength="120" required placeholder="Name">
+  <label for="brand">Brand (optional)</label><input name="brand" id="brand" maxlength="120">
+  {{ nutrition_fields(nutrients) }}
+  <button class="primary">Save food</button>
+</form>
+{% endblock %}

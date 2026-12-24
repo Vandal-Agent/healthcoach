@@ -10,14 +10,14 @@ from secrets import token_urlsafe
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from werkzeug.security import generate_password_hash
-from food import database, finder, ledger, library, pantry, goals
+from food import database, finder, ledger, library, pantry, goals, recipes
 from private_web import create_app, PACIFIC
 
 @contextmanager
 def preview_app():
     with ExitStack() as stack:
         root = Path(stack.enter_context(TemporaryDirectory(prefix="healthcoach-preview-")))
-        for module in (database, finder, ledger, library, pantry, goals):
+        for module in (database, finder, ledger, library, pantry, goals, recipes):
             stack.enter_context(patch.object(module, "DATABASE_PATH", root / "food.db"))
         database.initialize_database(root / "food.db")
         day = datetime.now(PACIFIC).date()
@@ -37,6 +37,22 @@ def preview_app():
             ledger.save_food_favorite(food_id=f, quantity=1, meal_category=meal)
             if logged:
                 ledger.add_food_entry(entry_date=day, meal_category=meal, food_id=f, quantity=1, logging_source="manual")
+        # Synthetic complete ingredient records allow a safe recipe-builder demo.
+        sample_ingredients = []
+        for name, calories, protein, carbs, fat, fiber, sugar, sodium in (
+            ("Sample cooked chicken", 160, 30, 0, 4, 0, 0, 60),
+            ("Sample brown rice", 215, 5, 45, 2, 3, 1, 10),
+        ):
+            result = library.add_food_with_nutrition(
+                canonical_name=name, serving_description="1 serving", serving_amount=1,
+                serving_unit="serving", verification_status="verified", verification_source="user_entered",
+                calories=calories, protein_g=protein, carbohydrates_g=carbs, fat_g=fat,
+                fiber_g=fiber, sugar_g=sugar, sodium_mg=sodium)
+            sample_ingredients.append(recipes.prepare_recipe_ingredient(
+                food_id=result["food"]["food_id"], amount_description="1 serving"))
+        recipes.create_saved_recipe_from_ingredients(
+            name="Sample chicken rice bowl", meal_type="dinner", yield_servings=2,
+            ingredients=sample_ingredients, preparation_steps=["Combine warmed ingredients."])
         readings = {"steps":5240,"total_cals":1450,"active_cals":320,"sleep_hours":7.25,
                     "exercise_minutes":24,"rhr":63}
         # Deliberate demo goal, never stored in real records.

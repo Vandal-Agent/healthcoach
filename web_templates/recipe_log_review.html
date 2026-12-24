@@ -1,0 +1,5 @@
+{% extends "base.html" %}{% block content %}
+<a class="back" href="{{ url_for('recipe_log',recipe_id=recipe.saved_recipe_id,day=day,meal=meal) }}">← Cancel / edit again</a><h1>Confirm recipe log</h1>
+<section class="card"><h2>{{ recipe.canonical_name }}</h2><p>Log {{ fmt(quantity) }} servings on {{ day }} for {{ meal.title() }}.</p><p>{{ fmt(recipe.calories * quantity) }} kcal{% if recipe.protein_g is not none %} · {{ fmt(recipe.protein_g * quantity) }} g protein{% endif %}{% if recipe.verification_status != 'verified' %} · Estimated nutrition{% endif %}</p><p>Nothing logged yet.</p>
+<form method="post" action="{{ url_for('recipe_log_confirm',recipe_id=recipe.saved_recipe_id) }}"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="action" value="{{ action }}"><input type="hidden" name="day" value="{{ day }}"><input type="hidden" name="meal" value="{{ meal }}"><input type="hidden" name="quantity" value="{{ quantity }}"><button class="primary">Confirm log recipe</button></form></section>
+{% endblock %}

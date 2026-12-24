@@ -1,0 +1,5 @@
+{% extends "base.html" %}{% block content %}
+<a class="back" href="{{ url_for('recipe_detail',recipe_id=recipe.saved_recipe_id) }}">← Recipe</a>
+<h1>Log {{ recipe.canonical_name }}</h1><p>{{ fmt(recipe.calories) }} kcal per serving{% if recipe.verification_status != 'verified' %} · Estimated nutrition{% endif %}</p>
+<form method="post" class="card"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="action" value="{{ action }}"><label>Day<select name="day"><option value="{{ current }}" {% if day==current %}selected{% endif %}>Today · {{ current }}</option><option value="{{ yesterday }}" {% if day==yesterday %}selected{% endif %}>Yesterday · {{ yesterday }}</option></select></label><label>Meal<select name="meal">{% for m in meals %}<option value="{{ m }}" {% if m==meal %}selected{% endif %}>{{ 'Snack' if m=='afternoon snack' else m.title() }}</option>{% endfor %}</select></label><label>Servings eaten<input type="number" name="quantity" min="0.01" max="100" step="any" value="1" required></label><button class="primary">Review log</button></form>
+{% endblock %}

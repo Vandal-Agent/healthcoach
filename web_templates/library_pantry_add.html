@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% from "library_forms.html" import hidden, pantry_organization %}
+{% block content %}
+<a class="back" href="{{ url_for('library_view',kind='pantry') }}">← My Pantry</a>
+<h1>Add Pantry item</h1>
+{% if food %}<p>Link to {{ food.canonical_name }} · {{ food.serving_description }} · {{ fmt(food.calories) }} kcal.</p>
+{% else %}<p>Add an item you have. You can link its nutrition later, or start from a saved Food Library record to link automatically.</p>{% endif %}
+<form method="post" class="card">{{ hidden(csrf,action) }}
+<label for="name">Pantry display name</label><input name="name" id="name" value="{{ food.canonical_name if food else '' }}" maxlength="120" required>
+{{ pantry_organization(storage_areas,food_categories) }}
+<button class="primary">Add Pantry item</button></form>
+{% endblock %}

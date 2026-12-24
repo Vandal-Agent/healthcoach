@@ -1,0 +1,24 @@
+{% macro hidden(csrf,token,operation=None) %}
+<input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="action" value="{{ token }}">
+{% if operation %}<input type="hidden" name="operation" value="{{ operation }}">{% endif %}
+{% endmacro %}
+{% macro nutrition_fields(nutrients,food=None) %}
+<label for="serving">Serving description</label><input id="serving" name="serving" maxlength="200" value="{{ food.serving_description if food else '' }}" placeholder="1 bag (30 g)" required>
+<p class="muted">All values below apply to one serving. Leave an unknown nutrient blank; don't enter zero unless it is zero.</p>
+{% for key,label in nutrients %}
+<label for="{{ key }}">{{ label }}{% if key=='calories' %} (required){% endif %}</label>
+<input id="{{ key }}" name="{{ key }}" type="number" step="any" min="0" max="1000000" value="{{ food[key] if food and food[key] is not none else '' }}" {% if key=='calories' %}required{% endif %}>
+{% endfor %}
+<label for="verification">Where did these values come from?</label>
+<select name="verification" id="verification">
+<option value="estimated" {% if not food or food.verification_status!='verified' %}selected{% endif %}>Estimated / unverified</option>
+<option value="confirmed" {% if food and food.verification_status=='verified' and food.verification_source=='user_entered' %}selected{% endif %}>Confirmed nutrition values (e.g. verified source)</option>
+<option value="label" {% if food and food.verification_status=='verified' and food.verification_source=='user_package_label' %}selected{% endif %}>Confirmed package Nutrition Facts label</option>
+</select>
+{% endmacro %}
+{% macro pantry_organization(storage_areas,food_categories,item=None) %}
+<label for="storage_area">Storage location</label><select name="storage_area" id="storage_area">
+{% for key,label in storage_areas.items() %}<option value="{{ key }}" {% if item and item.storage_area==key %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+<label for="food_category">Category</label><select name="food_category" id="food_category">
+{% for key,label in food_categories.items() %}<option value="{{ key }}" {% if item and item.food_category==key %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+{% endmacro %}

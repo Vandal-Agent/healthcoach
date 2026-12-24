@@ -54,3 +54,16 @@ A preview pass is not production verification.
   production droplet. Poll loopback readiness for at least 60 seconds before
   rolling back, verify /login returns 200 and an unauthenticated protected route
   redirects to login. Never print the tunnel token or environment credentials.
+
+## Pantry / Library / Recipes bundle
+- Reuses the active private web listener, shared Food Ledger and existing Pantry,
+  Food Library and Saved Recipe data. No dependency or proxy changes are needed.
+- Test with disposable data: add a manual food, link to Pantry, change category,
+  edit nutrition and confirm the old logged entry stays unchanged. Remove the
+  Pantry item without deleting its Food entry. Review archive warnings for linked
+  foods. Create a recipe from complete saved nutrition, review its per-serving
+  estimate, edit the recipe, and confirm historic logged values are unchanged.
+- Before production release, verify both backups and the 60-second readiness
+  probe for the existing HealthCoach service; confirm authenticated Pantry,
+  Food Library and Saved Recipes navigation on the phone. Avoid test writes to
+  real nutrition records unless the owner intends them.

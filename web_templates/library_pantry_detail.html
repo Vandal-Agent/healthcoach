@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% from "library_forms.html" import hidden, pantry_organization %}
+{% block content %}
+<a class="back" href="{{ url_for('library_view',kind='pantry') }}">← My Pantry</a>
+<h1>{{ item.display_name }}</h1><p>{{ food_categories.get(item.food_category,'Unsorted') }} · {{ storage_areas.get(item.storage_area,'Unsorted') }}</p>
+<section class="card"><h2>Linked nutrition</h2>
+{% if linked %}<p>{{ linked.canonical_name }} · {{ linked.serving_description }} · {{ fmt(linked.calories) }} kcal</p>
+<a class="button" href="{{ url_for('library_food_detail',food_id=linked.food_id) }}">{{ 'View or edit saved nutrition' if writable else 'View saved nutrition' }}</a>
+{% else %}<p>Not linked to usable nutrition yet.</p>{% endif %}
+</section>
+{% if actions %}
+<section class="card"><h2>Rename Pantry item</h2><form method="post" data-operation="rename">{{ hidden(csrf,actions.rename,'rename') }}
+<label for="name">Display name</label><input name="name" id="name" value="{{ item.display_name }}" maxlength="120" required><button class="primary">Save name</button></form></section>
+<section class="card"><h2>Organize</h2><form method="post" data-operation="organize">{{ hidden(csrf,actions.organize,'organize') }}
+{{ pantry_organization(storage_areas,food_categories,item) }}<button class="primary">Save category and location</button></form></section>
+<section class="card"><h2>{{ 'Change linked nutrition' if item.food_id else 'Link saved nutrition' }}</h2>
+{% if item.barcode_text %}<p class="notice">This item has a scanned barcode. Unlink its nutrition before linking a different food.</p>{% endif %}
+{% if foods %}
+<form method="post" data-operation="link">{{ hidden(csrf,actions.link,'link') }}
+<label for="food_choice">Food Library record</label><select name="food_choice" id="food_choice" required><option value="">Choose food</option>
+{% for f in foods %}<option value="{{ f.food_id }}:{{ f.active_nutrition_version_id }}" {% if item.food_id==f.food_id %}selected{% endif %}>{{ f.canonical_name }} · {{ f.serving_description }} · {{ fmt(f.calories) }} kcal</option>{% endfor %}</select>
+{% if item.food_id %}<label class="check"><input type="checkbox" name="confirm" value="yes" required> Replace this Pantry item's nutrition link</label>{% endif %}
+<button class="primary">Link nutrition</button>
+</form>
+{% else %}<p>No foods with usable nutrition yet.</p>{% endif %}
+<a class="back" href="{{ url_for('library_food_add') }}">Create a new Food Library record</a>
+{% if actions.unlink %}
+<h3>Unlink nutrition</h3><p class="muted">Keep the Pantry item and the saved food but remove the association with this nutrition.</p>
+<form method="post" data-operation="unlink">{{ hidden(csrf,actions.unlink,'unlink') }}<label class="check"><input type="checkbox" name="confirm" value="yes" required> Unlink nutrition only</label><button class="danger">Unlink nutrition</button></form>
+{% endif %}
+</section>
+<section class="card"><h2>Remove from Pantry</h2><p>Removes the item from Pantry only. Food Library, favorites and past logs are unchanged.</p><form method="post" data-operation="remove">{{ hidden(csrf,actions.remove,'remove') }}
+<label class="check"><input type="checkbox" name="confirm" value="yes" required> Remove this Pantry item</label><button class="danger">Remove item</button></form></section>
+{% endif %}
+{% endblock %}

@@ -487,15 +487,13 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
             token = issue(binding)
         return render_template("entry.html", day=day, entry=existing, action=token)
 
-    @app.route("/library", methods=["GET","POST"])
-    def library_view():
-        kind = request.values.get("kind","library")
-        if kind not in ("library","pantry"):
-            abort(400)
-        query = search_query()
-        foods = finder.search_food_locations(query,limit=150) if query else finder.list_food_locations()
-        foods = [f for f in foods if f.get("verification_source") != "archived_user_food" and (kind=="library" or f.get("pantry_count"))]
-        return render_template("library.html", kind=kind, query=query, foods=foods)
+    from private_web_library import register_library_routes
+    from private_web_recipes import register_recipe_routes
+    register_library_routes(app, issue=issue, consume=consume,
+        mutation_lock=mutation_lock, writable=sync is not None)
+    register_recipe_routes(app, writable=sync is not None, today=today,
+        selected_day=selected_day, meal_value=meal_value, issue=issue,
+        consume=consume, mutation_lock=mutation_lock, sync_after=sync_after)
 
     @app.errorhandler(400)
     @app.errorhandler(403)

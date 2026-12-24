@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% from "library_forms.html" import hidden, nutrition_fields %}
+{% block content %}
+<a class="back" href="{{ url_for('library_view') }}">← Food Library</a>
+<h1>{{ food.canonical_name }}</h1>
+<section class="card"><h2>Current nutrition</h2>
+<p>{{ food.serving_description or 'Serving not recorded' }} · {{ food.verification_status.title() }}</p>
+{% for key,label in nutrients %}<div class="row"><span>{{ label }}</span><b>{{ fmt(food[key]) }}</b></div>{% endfor %}
+{% if food.pantry_locations %}<p class="muted">Pantry: {{ food.pantry_locations }}</p>{% endif %}
+{% if writable and can_link %}<a class="button" href="{{ url_for('library_pantry_add',food_id=food.food_id) }}">Add to Pantry</a>{% endif %}
+</section>
+{% if not can_edit %}<p class="notice">Provider-sourced and recipe foods are read-only here. You can still log them or add them to Pantry.</p>{% endif %}
+{% if actions.rename %}
+<section class="card"><h2>Rename food</h2><form data-operation="rename" method="post">
+  {{ hidden(csrf,actions.rename,'rename') }}
+  <label for="name">Food name</label><input name="name" id="name" value="{{ food.canonical_name }}" minlength="2" maxlength="120" required>
+  <button class="primary">Save name</button>
+</form></section>
+<section class="card"><h2>Edit nutrition</h2><p>Updates future logging only. Existing food entries and saved recipes keep their nutrition versions.</p>
+<form data-operation="nutrition" method="post">{{ hidden(csrf,actions.nutrition,'nutrition') }}{{ nutrition_fields(nutrients,food) }}<button class="primary">Save new nutrition version</button></form>
+</section>
+<section class="card"><h2>Archive food</h2>
+{% if dependencies %}
+<p class="notice warning">This food is still linked to {{ dependencies|join(', ') }}. Remove those links before archiving.</p>
+{% elif actions.archive %}
+<p>Removes it from active Food Library searches. Past logs and nutrition versions remain.</p>
+<form data-operation="archive" method="post">{{ hidden(csrf,actions.archive,'archive') }}
+  <label class="check"><input name="confirm" value="yes" type="checkbox" required> Archive this library food</label>
+  <button class="danger">Archive food</button>
+</form>
+{% endif %}
+</section>
+{% endif %}
+{% endblock %}

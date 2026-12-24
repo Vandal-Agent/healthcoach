@@ -1,0 +1,21 @@
+{% extends "base.html" %}{% block content %}
+{% macro ingredient_row(item) %}<div class="card recipe-ingredient"><label>Ingredient<select name="ingredient_id"><option value="">Choose saved ingredient</option>{% if item.food_id and item.food_id not in choices %}<option value="unavailable" selected>{{ item.name }} (unavailable — choose replacement or remove)</option>{% endif %}{% for id,food in choices.items() %}<option value="{{ id }}" {% if item.food_id==id %}selected{% endif %}>{{ food.canonical_name }}{% if food.brand %} · {{ food.brand }}{% endif %} ({{ food.serving_description }})</option>{% endfor %}</select></label>{% if item.version_changed %}<p class="notice warning">This ingredient’s saved nutrition changed. Review its current serving and the recalculated result before saving.</p>{% endif %}<label>Amount<input type="text" name="amount" value="{{ item.amount }}" placeholder="e.g. 1 serving, 40 g, 3 oz" maxlength="100"></label><button class="quiet remove-recipe-ingredient" type="button">Remove ingredient row</button></div>{% endmacro %}
+<a class="back" href="{{ url_for('recipe_detail',recipe_id=recipe.saved_recipe_id) if recipe else url_for('recipes_list') }}">← Cancel</a>
+<h1>{{ 'Edit recipe' if recipe else 'Create recipe' }}</h1>
+<p>Choose saved foods with complete verified nutrition. Use their listed serving or a convertible quantity. Recalculation uses the current saved ingredient nutrition; previous food logs stay unchanged.</p>
+{% if recipe and recipe.estimate_notes %}<div class="notice">Previous recipe notes: {{ recipe.estimate_notes }}. Recalculation includes only the ingredients listed below.</div>{% endif %}
+{% if not choices %}<div class="notice warning">No complete verified ingredient foods found. Complete Food Library nutrition first.</div>{% endif %}
+<form method="post" action="{{ url_for('recipe_edit',recipe_id=recipe.saved_recipe_id) if recipe else url_for('recipe_create') }}">
+<input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="action" value="{{ action }}">
+<section class="card">
+{% if recipe %}<h2>{{ recipe.canonical_name }}</h2><p>Default meal: {{ recipe.meal_type.title() }}</p>{% else %}<label>Name <input name="name" maxlength="120" required></label><label>Default meal<select name="meal_type"><option value="lunch">Lunch</option><option value="dinner">Dinner</option></select></label>{% endif %}
+<label>Servings this recipe makes <input name="yield_servings" type="number" min="0.01" max="100" step="any" value="{{ recipe.yield_servings if recipe else 1 }}" required></label>
+<label>Summary (optional)<input name="summary" maxlength="1500" value="{{ recipe.summary if recipe else '' }}"></label></section>
+<h2>Ingredients</h2><p class="muted">Leave unused ingredient rows blank. Add up to {{ max_ingredients }} ingredients.</p>
+<div id="recipe-ingredients">{% for item in rows %}{{ ingredient_row(item) }}{% endfor %}</div>
+<template id="recipe-ingredient-template">{{ ingredient_row({"food_id": none,"amount":"","name":"","version_changed":false}) }}</template>
+<button id="recipe-add-ingredient" class="quiet" type="button">+ Add ingredient</button>
+<section class="card"><label for="recipe-steps">Preparation steps (one per line)</label><textarea id="recipe-steps" name="steps" rows="5" cols="30" maxlength="3000" required>{{ recipe.preparation_steps|join('\n') if recipe else '' }}</textarea></section>
+{% if choices %}<button class="primary">Review calculated nutrition</button>{% endif %}
+</form><script defer src="{{ url_for('static',filename='recipe_editor.js') }}"></script>
+{% endblock %}
