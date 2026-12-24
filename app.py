@@ -73,6 +73,7 @@ from food.ledger import (
     list_food_favorites,
     manage_food_favorite,
     list_food_entries,
+    save_food_favorite,
     save_food_favorite_from_entry,
     update_food_entry,
 )
@@ -350,7 +351,13 @@ def menu_reply_markup(message):
     elif message.startswith("Manage Favorites — "):
         choices = re.findall(r"(?m)^(\d+)\. ", message)
         rows = [choices[i:i + 4] for i in range(0, len(choices), 4)]
-        rows.append(["Back"])
+        rows.extend([["Add Favorite"], ["Back"]])
+    elif message.startswith("Add Favorite — matches:"):
+        choices = re.findall(r"(?m)^(\d+)\. ", message)
+        rows = [choices[i:i + 4] for i in range(0, len(choices), 4)]
+        rows.append(["Search again", "Back", "Cancel"])
+    elif message.startswith("Add Favorite — amount:"):
+        rows = [["1 serving", "Half serving"], ["Back", "Cancel"]]
     elif message.startswith("Manage favorite:"):
         rows = [["Change default amount"], ["Move to another meal menu"],
                 ["Copy to another meal menu"], ["Remove favorite"], ["Back"]]
@@ -10623,7 +10630,7 @@ def show_manage_favorites(chat_id, data):
         lines.append(f"{index}. {quick_log_favorite_name(favorite)} — {quantity} × {favorite['serving_description']}")
     if not favorites:
         lines.append("No favorites saved here yet.")
-    lines.extend(["", "Back"])
+    lines.extend(["", "Add Favorite | Back"])
     update_conversation(
         chat_id=chat_id, current_step="quick_log_manage_pick",
         known_data={"_manage_favorite_ids": [f["food_favorite_id"] for f in favorites],
@@ -10645,6 +10652,13 @@ def handle_manage_favorites(chat_id, step, reply, data):
     def advance(next_step, message, *, remove_keyboard=False, **extra):
         update_conversation(chat_id=chat_id, current_step=next_step, known_data=extra)
         send_telegram_msg(message, chat_id=chat_id, remove_keyboard=remove_keyboard)
+
+    if step == "quick_log_manage_pick" and reply == "add favorite":
+        handle_add_quick_log_favorite(chat_id, "quick_log_manage_add_start", reply, data)
+        return
+    if step.startswith("quick_log_manage_add_"):
+        handle_add_quick_log_favorite(chat_id, step, reply, data)
+        return
 
     by_id = {f["food_favorite_id"]: f for f in list_food_favorites()}
     if step == "quick_log_manage_pick":
@@ -10739,6 +10753,112 @@ def handle_manage_favorites(chat_id, step, reply, data):
     except ValueError as error:
         notice = str(error)
     return_to_log(notice)
+
+
+def favorite_food_is_ready(food):
+    """Accept only current, nutrition-ready saved foods."""
+    if not food or food.get("verification_source") == "archived_user_food":
+        return False
+    calories = food.get("calories")
+    return isinstance(calories, (int, float)) and math.isfinite(calories) and calories >= 0
+
+
+def handle_add_quick_log_favorite(chat_id, step, reply, data):
+    """Register a saved food in the selected meal without logging anything."""
+    category = data["_quick_log_category"]
+    prefix = "quick_log_manage_add_"
+    meals = QUICK_LOG_SNACK_MEALS if category == "Snack" else {category.lower()}
+
+    def advance(next_step, message, *, remove_keyboard=False, **extra):
+        update_conversation(chat_id=chat_id, current_step=prefix + next_step, known_data=extra)
+        send_telegram_msg(message, chat_id=chat_id, remove_keyboard=remove_keyboard)
+
+    def search_prompt(notice=""):
+        advance("search", f"{notice}Search My Pantry or Food Library for a food to add to {category} Quick Log. Type part of its name or Back. Nothing will be logged.",
+                remove_keyboard=True, _add_favorite_ids=[], _add_favorite_food_id=None)
+
+    def already_added(food_id):
+        return any(f["food_id"] == food_id and f["meal_category"] in meals
+                   for f in list_food_favorites())
+
+    def return_to_log(notice):
+        show_quick_log(chat_id, category, notice=notice, last_entry=data.get("_quick_log_last"),
+                       save_entries=data.get("_quick_log_save_entries", []),
+                       from_main=bool(data.get("_quick_log_from_main")))
+
+    def unavailable():
+        search_prompt("That food is no longer available with usable nutrition. ")
+
+    if step == prefix + "start" or reply == "search again":
+        search_prompt()
+        return
+    if reply == "cancel" or (step == prefix + "search" and reply == "back"):
+        show_manage_favorites(chat_id, data)
+        return
+    if reply == "back":
+        search_prompt()
+        return
+    if step == prefix + "search":
+        try:
+            results = search_food_locations(reply, limit=30)
+        except ValueError:
+            search_prompt("Enter at least two characters. ")
+            return
+        linked, _ = typed_food_pantry_matches(reply)
+        foods = {f["food_id"]: f for f in results + linked if favorite_food_is_ready(f)}
+        matches = list(foods.values())[:12]
+        if not matches:
+            search_prompt("No matching saved food with nutrition. ")
+            return
+        lines = ["Add Favorite — matches:", ""]
+        for index, food in enumerate(matches, 1):
+            name = quick_log_favorite_name(food)
+            source = "Pantry" if food.get("pantry_count") else "Food Library"
+            estimated = " (estimated)" if food.get("verification_status") != "verified" else ""
+            lines.append(f"{index}. {name} — {food['serving_description']}, {format_display_number(food['calories'])} cal{estimated} · {source}")
+        lines.extend(["", "Choose a number, Search again, Back or Cancel."])
+        advance("pick", "\n".join(lines), _add_favorite_ids=[f["food_id"] for f in matches])
+        return
+    if step == prefix + "pick":
+        ids = data.get("_add_favorite_ids", [])
+        choice = int(reply) if reply.isascii() and reply.isdecimal() and len(reply) < 5 else 0
+        if not 1 <= choice <= len(ids):
+            send_telegram_msg("Choose a number from the matches, Search again, Back or Cancel.", chat_id=chat_id)
+            return
+        food = get_food_location(ids[choice - 1])
+        if not favorite_food_is_ready(food):
+            unavailable()
+            return
+        if already_added(food["food_id"]):
+            return_to_log(f"{quick_log_favorite_name(food)} is already in {category} Quick Log. Use Manage Favorites to change its amount.")
+            return
+        advance("amount", f"Add Favorite — amount: {quick_log_favorite_name(food)}\nServing: {food['serving_description']} ({format_display_number(food['calories'])} cal)\nChoose 1 serving, Half serving, or type a number of servings to save this favorite. Back | Cancel",
+                _add_favorite_food_id=food["food_id"])
+        return
+    if step == prefix + "amount":
+        food_id = data.get("_add_favorite_food_id")
+        food = get_food_location(food_id) if food_id is not None else None
+        if not favorite_food_is_ready(food):
+            unavailable()
+            return
+        try:
+            quantity = {"1 serving": 1.0, "half serving": 0.5}.get(reply)
+            if quantity is None:
+                quantity = float(reply)
+            if not math.isfinite(quantity) or not 0 < quantity <= 100:
+                raise ValueError
+        except ValueError:
+            send_telegram_msg("Add Favorite — amount: Enter more than zero and at most 100 servings, or Back/Cancel.", chat_id=chat_id)
+            return
+        name = quick_log_favorite_name(food)
+        if already_added(food_id):
+            return_to_log(f"{name} is already in {category} Quick Log.")
+            return
+        save_food_favorite(food_id=food_id, quantity=quantity,
+                           meal_category=report_quick_log_meal(category))
+        return_to_log(f"Saved {name} to {category} Quick Log ({format_display_number(quantity)} × {food['serving_description']}). Nothing was logged.")
+        return
+    show_manage_favorites(chat_id, data)
 
 
 def report_quick_log_meal(category):

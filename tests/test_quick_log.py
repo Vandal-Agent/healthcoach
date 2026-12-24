@@ -6,7 +6,7 @@ from unittest import TestCase
 from unittest.mock import patch
 
 import conversation_engine
-from food import database, ledger, library
+from food import database, finder, ledger, library, pantry
 from food.interpreter import FoodInterpretation
 
 with patch("logging.basicConfig"):
@@ -25,7 +25,7 @@ class QuickLogTests(TestCase):
         stack = ExitStack()
         self.addCleanup(stack.close)
         root = Path(stack.enter_context(TemporaryDirectory()))
-        for module in (database, ledger, library):
+        for module in (database, finder, ledger, library, pantry):
             stack.enter_context(patch.object(module, "DATABASE_PATH", root / "food.db"))
         database.initialize_database(root / "food.db")
         stack.enter_context(patch.object(
@@ -277,4 +277,68 @@ class QuickLogTests(TestCase):
         self.assertIn("Quick Log — Dinner", self.reply("Back"))
         self.assertIn("Quick Log — choose a category", self.reply("Back"))
         self.assertIn("Pick a favorite", self.reply("Back"))
+        self.sync.assert_not_called()
+
+    def open_add_favorite(self, category):
+        self.open_log_food()
+        self.reply("Pick a favorite")
+        self.reply(category)
+        menu = self.reply("Manage Favorites")
+        self.assertIn(["Add Favorite"], app.menu_reply_markup(menu)["keyboard"])
+        self.assertIn("search", self.reply("Add Favorite").lower())
+
+    def test_add_library_favorite_saves_selected_meal_amount_only(self):
+        original = ledger.list_food_entries(entry_date="2026-11-07")
+        self.open_add_favorite("Breakfast")
+        self.assertIn("Pretzel Pieces", self.reply("pretzel"))
+        self.assertIn("28 g", self.reply("1"))
+        self.assertIn("Quick Log — Breakfast", self.reply("0.5"))
+        self.assertEqual({(f["meal_category"], f["quantity"]) for f in ledger.list_food_favorites()},
+                         {("afternoon snack", 1), ("breakfast", 0.5)})
+        self.assertEqual(ledger.list_food_entries(entry_date="2026-11-07"), original)
+        self.assertEqual(ledger.list_food_entries(entry_date="2026-11-08"), [])
+        self.sync.assert_not_called()
+
+    def test_add_pantry_alias_favorite_to_snack_without_logging(self):
+        food = library.add_food_with_nutrition(canonical_name="Go Raw Salted Pumpkin Seeds",
+            serving_description="30 g", serving_amount=30, serving_unit="g",
+            verification_status="verified", verification_source="user_label",
+            calories=180, protein_g=8)["food"]
+        pantry.add_pantry_item(display_name="Pepitas", food_id=food["food_id"])
+        self.open_add_favorite("Snack")
+        self.assertIn("Go Raw Salted Pumpkin Seeds", self.reply("pepitas"))
+        self.assertIn("30 g", self.reply("1"))
+        self.assertIn("Saved", self.reply("1 serving"))
+        favorite = next(f for f in ledger.list_food_favorites() if f["food_id"] == food["food_id"])
+        self.assertEqual((favorite["meal_category"], favorite["quantity"]), ("afternoon snack", 1))
+        self.assertEqual(ledger.list_food_entries(entry_date="2026-11-08"), [])
+        self.sync.assert_not_called()
+
+    def test_add_favorite_rejects_existing_food_and_invalid_amount(self):
+        self.open_add_favorite("Snack")
+        self.assertIn("Pretzel Pieces", self.reply("pretzel"))
+        self.assertIn("already", self.reply("1").lower())
+        self.assertEqual(len(ledger.list_food_favorites()), 1)
+        self.open_add_favorite("Lunch")
+        self.reply("pretzel")
+        self.reply("1")
+        for value in ("nan", "0", "-1", "101"):
+            self.reply(value)
+            self.assertEqual(len(ledger.list_food_favorites()), 1)
+        self.reply("Cancel")
+        self.assertEqual(len(ledger.list_food_favorites()), 1)
+        self.sync.assert_not_called()
+
+    def test_add_favorite_excludes_archived_and_unlinked_pantry_food(self):
+        food = library.add_food_with_nutrition(canonical_name="Retired snack",
+            serving_description="1 bag", serving_amount=1, serving_unit="bag",
+            verification_status="verified", verification_source="user_entered",
+            calories=100, protein_g=1)["food"]
+        library.archive_user_saved_food(food["food_id"])
+        pantry.add_pantry_item(display_name="Unlinked crackers")
+        self.open_add_favorite("Dinner")
+        self.assertIn("no matching", self.reply("retired snack").lower())
+        self.assertIn("no matching", self.reply("unlinked crackers").lower())
+        self.assertIn("Manage Favorites", self.reply("Back"))
+        self.assertEqual(len(ledger.list_food_favorites()), 1)
         self.sync.assert_not_called()
