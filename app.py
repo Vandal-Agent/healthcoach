@@ -2,6 +2,7 @@ import os
 import json
 import time
 import threading
+import tempfile
 import logging
 import math
 import re
@@ -197,6 +198,8 @@ from health_insights import (
 app = Flask(__name__)
 
 TELEGRAM_UPDATE_LOCK = threading.Lock()
+HEALTH_ROW_LOCK = threading.RLock()
+APPLE_HEALTH_SYNC_LOCK = threading.Lock()
 
 PACIFIC_TZ = pytz.timezone("US/Pacific")
 
@@ -206,6 +209,7 @@ JSON_PATH = os.getenv("HEALTH_GOOGLE_JSON_PATH")
 
 STATE_FILE = "/home/vandal/bots/healthcoach/logs/state.json"
 LOG_FILE = "/home/vandal/bots/healthcoach/logs/healthcoach.log"
+APPLE_HEALTH_SYNC_FILE = "/home/vandal/bots/healthcoach/logs/apple_health_sync.json"
 GOALS_FILE = "/home/vandal/bots/healthcoach/goals.json"
 MEMORY_START_DATE = os.getenv("HEALTH_MEMORY_START_DATE", "")
 
@@ -1309,6 +1313,8 @@ def safe_float(value, default=0.0):
 
 def parse_walking_heart_rate(value):
     """Return one plausible bpm value or None for malformed input."""
+    if isinstance(value, bool):
+        return None
     parsed = safe_float(value, None)
     if parsed is None or not 0 < parsed <= MAX_WALKING_HEART_RATE_BPM:
         return None
@@ -1316,11 +1322,30 @@ def parse_walking_heart_rate(value):
 
 
 def parse_positive_float(value):
-    """Return a positive numeric measurement or None."""
+    """Return a positive finite numeric measurement or None."""
+    if isinstance(value, bool):
+        return None
     parsed = safe_float(value, None)
-    if parsed is None or parsed <= 0:
+    if parsed is None or not math.isfinite(parsed) or parsed <= 0:
         return None
     return parsed
+
+
+def parse_nonnegative_health_value(value):
+    if isinstance(value, bool):
+        return None
+    parsed = safe_float(value, None)
+    return parsed if parsed is not None and math.isfinite(parsed) and parsed >= 0 else None
+
+
+def parse_health_steps(value):
+    parsed = parse_nonnegative_health_value(value)
+    return int(parsed) if parsed is not None else None
+
+
+def parse_health_weight(value):
+    parsed = parse_positive_float(value)
+    return parsed if parsed is not None and 50 <= parsed <= 700 else None
 
 
 def parse_health_measurement_timestamp(value):
@@ -1381,7 +1406,7 @@ def parse_timestamped_health_metric(
     readable. Once a timestamp is supplied, it must parse and match the
     Tracker day so an older Apple sample cannot become a new daily reading.
     """
-    parser = value_parser or (lambda raw: safe_float(raw, None))
+    parser = value_parser or parse_positive_float
     parsed_value = parser(value)
     if parsed_value is None:
         return None, None
@@ -1445,56 +1470,41 @@ def safe_int(value, default=0):
 
 
 def parse_sleep(value):
-    if value in ("", None):
+    """Return a valid positive duration, never a missing-data zero."""
+    if value is None or isinstance(value, bool):
         return None
-
     if isinstance(value, str):
         value = value.strip()
-        if not value:
-            return None
         if ":" in value:
-            try:
-                h, m = value.split(":")
-                return float(h) + float(m) / 60
-            except Exception:
+            match = re.fullmatch(r"(\d{1,2}):(\d{1,2})", value)
+            if not match:
                 return None
-
+            hours, minutes = map(int, match.groups())
+            if minutes >= 60:
+                return None
+            value = hours + minutes / 60
     try:
-        return float(value)
-    except Exception:
+        parsed = float(value)
+    except (TypeError, ValueError, OverflowError):
         return None
+    return parsed if 0 < parsed <= 24 else None
 
 
 def normalize_sleep_for_sheet(value):
-    if value in ("", None):
+    parsed = parse_sleep(value)
+    if parsed is None:
         return ""
     if isinstance(value, str) and ":" in value:
         return value.strip()
-    parsed = parse_sleep(value)
-    return parsed if parsed is not None else ""
+    return parsed
 
 
 def format_sleep_for_humans(raw_value):
-    if raw_value in ("", None):
-        return "not recorded"
-
-    if isinstance(raw_value, str):
-        stripped = raw_value.strip()
-        if not stripped:
-            return "not recorded"
-        if ":" in stripped:
-            parsed = parse_sleep(stripped)
-            if parsed is not None:
-                return f"{stripped} ({parsed:.2f} hrs)"
-            return stripped
-        parsed = parse_sleep(stripped)
-        if parsed is not None:
-            return f"{parsed:.2f} hrs"
-        return stripped
-
     parsed = parse_sleep(raw_value)
     if parsed is None:
         return "not recorded"
+    if isinstance(raw_value, str) and ":" in raw_value:
+        return f"{raw_value.strip()} ({parsed:.2f} hrs)"
     return f"{parsed:.2f} hrs"
 
 
@@ -1523,9 +1533,7 @@ def row_to_metrics(row):
 
     padded = list(row) + [""] * (len(HEADERS) - len(row))
 
-    weight_val = safe_float(padded[6], None)
-    if weight_val == 0:
-        weight_val = None
+    weight_val = parse_health_weight(padded[6])
 
     row_date = parse_row_date(padded)
     rhr_value, rhr_measured_at = parse_timestamped_health_metric(
@@ -1563,9 +1571,9 @@ def row_to_metrics(row):
 
     return {
         "timestamp": padded[0],
-        "steps": safe_int(padded[1], 0),
-        "total_cals": safe_float(padded[2], 0),
-        "active_cals": safe_float(padded[3], 0),
+        "steps": parse_health_steps(padded[1]),
+        "total_cals": parse_nonnegative_health_value(padded[2]),
+        "active_cals": parse_nonnegative_health_value(padded[3]),
         "sleep_hours": parse_sleep(padded[4]),
         "sleep_raw": padded[4],
         "rhr": rhr_value,
@@ -1575,7 +1583,7 @@ def row_to_metrics(row):
         "hrv_measured_at": hrv_measured_at,
         "dietary_cals": safe_float(padded[8], 0),
         "protein": safe_float(padded[9], 0),
-        "exercise_minutes": safe_float(padded[10], None),
+        "exercise_minutes": parse_nonnegative_health_value(padded[10]),
         "cardio_fitness": cardio_fitness,
         "cardio_fitness_measured_at": cardio_fitness_measured_at,
         "walking_heart_rate_average": walking_heart_rate,
@@ -1759,44 +1767,56 @@ def update_or_insert_today(
     *,
     clear_existing_columns=(),
 ):
-    today_str = now.strftime("%m/%d/%Y")
-    row_index, existing_row, _ = get_today_row_index_and_row(sheet, today_str)
+    with HEALTH_ROW_LOCK:
+        today_str = now.strftime("%m/%d/%Y")
+        row_index, existing_row, _ = get_today_row_index_and_row(sheet, today_str)
 
-    if row_index and existing_row:
-        incoming = list(row) + [""] * (len(HEADERS) - len(row))
-        existing = list(existing_row) + [""] * (
-            len(HEADERS) - len(existing_row)
-        )
-        merged = [incoming[0]]
-        merged.extend(
-            incoming[index]
-            if incoming[index] not in ("", None)
-            else existing[index]
-            for index in range(1, len(HEADERS))
-        )
-        # A legacy value without a source time must not inherit a timestamp
-        # from a different measurement already stored in today's row.
-        for value_index, measured_at_index in (
-            (5, 16),
-            (7, 17),
-            (11, 18),
-            (12, 19),
-        ):
-            if incoming[value_index] not in ("", None):
-                merged[measured_at_index] = incoming[measured_at_index]
-        for index in clear_existing_columns:
-            if 0 < index < len(merged):
-                merged[index] = ""
-        sheet.update(
-            range_name=(
-                f"A{row_index}:{TRACKER_LAST_COLUMN}{row_index}"
-            ),
-            values=[merged],
-        )
-        logging.info("Updated row %s for %s", row_index, today_str)
-    else:
-        sheet.append_row(row)
-        logging.info("Appended new row for %s", today_str)
+        if row_index and existing_row:
+            incoming = list(row) + [""] * (len(HEADERS) - len(row))
+            existing = list(existing_row) + [""] * (
+                len(HEADERS) - len(existing_row)
+            )
+            merged = [incoming[0]]
+            merged.extend(
+                incoming[index]
+                if incoming[index] not in ("", None)
+                else existing[index]
+                for index in range(1, len(HEADERS))
+            )
+            # Your existing valid sleep can only be corrected manually.
+            if parse_sleep(existing[4]) is not None:
+                merged[4] = existing[4]
+            else:
+                merged[4] = normalize_sleep_for_sheet(incoming[4])
+            if parse_health_weight(existing[6]) is not None:
+                merged[6] = existing[6]
+            # A legacy value without a source time must not inherit a timestamp
+            # from a different measurement already stored in today's row.
+            for value_index, measured_at_index in (
+                (5, 16),
+                (7, 17),
+                (11, 18),
+                (12, 19),
+            ):
+                if incoming[value_index] not in ("", None):
+                    merged[measured_at_index] = incoming[measured_at_index]
+            for index in clear_existing_columns:
+                if 0 < index < len(merged):
+                    merged[index] = ""
+            sheet.update(
+                range_name=(
+                    f"A{row_index}:{TRACKER_LAST_COLUMN}{row_index}"
+                ),
+                values=[merged],
+            )
+            logging.info("Updated row %s for %s", row_index, today_str)
+        else:
+            row = list(row)
+            row[4] = normalize_sleep_for_sheet(row[4])
+            sheet.append_row(row)
+            logging.info("Appended new row for %s", today_str)
+
+        return True
 
 
 def sync_food_ledger_totals_to_sheet(target_date):
@@ -1980,10 +2000,14 @@ def build_progress_message(label, metrics):
             f"{blood_pressure_measured_at.strftime('%I:%M %p').lstrip('0')}"
         )
 
+    steps = metrics.get("steps")
+    total_burn = metrics.get("total_cals")
+    steps_text = str(steps) if steps is not None else "not recorded"
+    burn_text = f"{total_burn:.0f}" if total_burn is not None else "not recorded"
     return (
         f"{label}\n"
-        f"Steps: {metrics['steps']}\n"
-        f"Total burn: {metrics['total_cals']:.0f}\n"
+        f"Steps: {steps_text}\n"
+        f"Total burn: {burn_text}\n"
         f"Calories consumed: {metrics['dietary_cals']:.0f}\n"
         f"Protein: {metrics['protein']:.0f}g\n"
         f"Exercise: {exercise_text}\n"
@@ -2011,7 +2035,7 @@ def get_today_sleep_raw():
 
 def sleep_is_recorded_for_today():
     raw_sleep = get_today_sleep_raw()
-    return raw_sleep not in ("", None)
+    return parse_sleep(raw_sleep) is not None
 
 
 def set_today_sleep(sleep_text):
@@ -2019,44 +2043,45 @@ def set_today_sleep(sleep_text):
     if normalized_sleep == "":
         return False, "I couldn't understand that sleep value. Try something like 6:22 or 6.5."
 
-    now = datetime.now(PACIFIC_TZ)
-    sheet = get_current_sheet()
-    today_str = now.strftime("%m/%d/%Y")
-    row_index, existing_row, _ = get_today_row_index_and_row(sheet, today_str)
-    timestamp = now.strftime("%m/%d/%Y %I:%M %p")
+    with HEALTH_ROW_LOCK:
+        now = datetime.now(PACIFIC_TZ)
+        sheet = get_current_sheet()
+        today_str = now.strftime("%m/%d/%Y")
+        row_index, existing_row, _ = get_today_row_index_and_row(sheet, today_str)
+        timestamp = now.strftime("%m/%d/%Y %I:%M %p")
 
-    if row_index and existing_row:
-        while len(existing_row) < 10:
-            existing_row.append("")
-        merged = list(existing_row[:10])
-        merged[0] = timestamp
-        merged[4] = normalized_sleep
-        sheet.update(
-            range_name=f"A{row_index}:J{row_index}",
-            values=[merged],
+        if row_index and existing_row:
+            while len(existing_row) < 10:
+                existing_row.append("")
+            merged = list(existing_row[:10])
+            merged[0] = timestamp
+            merged[4] = normalized_sleep
+            sheet.update(
+                range_name=f"A{row_index}:J{row_index}",
+                values=[merged],
+            )
+            logging.info("Updated sleep in row %s for %s", row_index, today_str)
+        else:
+            row = [
+                timestamp,
+                "",
+                "",
+                "",
+                normalized_sleep,
+                "",
+                "",
+                "",
+                "",
+                "",
+            ]
+            sheet.append_row(row)
+            logging.info("Appended new row with sleep for %s", today_str)
+
+        return (
+            True,
+            "Recorded sleep as "
+            f"{format_sleep_for_humans(normalized_sleep)} for today.",
         )
-        logging.info("Updated sleep in row %s for %s", row_index, today_str)
-    else:
-        row = [
-            timestamp,
-            "",
-            "",
-            "",
-            normalized_sleep,
-            "",
-            "",
-            "",
-            "",
-            "",
-        ]
-        sheet.append_row(row)
-        logging.info("Appended new row with sleep for %s", today_str)
-
-    return (
-        True,
-        "Recorded sleep as "
-        f"{format_sleep_for_humans(normalized_sleep)} for today.",
-    )
 
 
 def set_today_weight(weight):
@@ -2121,7 +2146,7 @@ def set_today_weight(weight):
 
 def answer_sleep_status():
     raw_sleep = get_today_sleep_raw()
-    if raw_sleep in ("", None):
+    if parse_sleep(raw_sleep) is None:
         return 'No, sleep is not recorded for today. Reply with "Record my sleep as 6:22".'
     return f"Yes, sleep is recorded for today: {format_sleep_for_humans(raw_sleep)}."
 
@@ -2696,8 +2721,8 @@ def build_last_week_rows(reference_date):
             week.append({
                 "date": row_date.strftime("%Y-%m-%d"),
                 "timestamp": metrics.get("timestamp"),
-                "steps": metrics.get("steps") if metrics.get("steps") > 0 else None,
-                "total_cals": metrics.get("total_cals") if metrics.get("total_cals") > 0 else None,
+                "steps": metrics.get("steps"),
+                "total_cals": metrics.get("total_cals"),
                 "dietary_cals": metrics.get("dietary_cals") if metrics.get("dietary_cals") > 0 else None,
                 "protein": metrics.get("protein") if metrics.get("protein") > 0 else None,
                 "sleep_hours": metrics.get("sleep_hours"),
@@ -2919,8 +2944,10 @@ def run_130_goal_check():
                 messages.append(f"Protein so far: {protein:.0f}g / {target}g.")
 
         elif goal_type == "steps_daily":
-            steps = metrics.get("steps", 0)
-            if steps >= target:
+            steps = metrics.get("steps")
+            if steps is None:
+                messages.append("Steps: not recorded yet.")
+            elif steps >= target:
                 messages.append(f"Steps goal already hit: {steps:,} / {target:,}.")
             else:
                 messages.append(f"Steps so far: {steps:,} / {target:,}.")
@@ -8990,9 +9017,9 @@ def build_daily_health_records(rows: list) -> list[dict]:
 
         records.append({
             "date": row_date.isoformat(),
-            "steps": safe_int(padded[1], None),
-            "total_burn": safe_float(padded[2], None),
-            "active_calories": safe_float(padded[3], None),
+            "steps": metrics.get("steps"),
+            "total_burn": metrics.get("total_cals"),
+            "active_calories": metrics.get("active_cals"),
             "sleep_hours": metrics.get("sleep_hours"),
             "resting_heart_rate": metrics.get("rhr"),
             "weight": metrics.get("weight"),
@@ -9321,6 +9348,54 @@ def healthcoach_today_report_menu_text() -> str:
     return "Today's report\n\n1. Overview\n2. Detailed\n3. Back"
 
 
+def read_last_apple_health_sync():
+    try:
+        with open(APPLE_HEALTH_SYNC_FILE, encoding="utf-8") as handle:
+            raw = json.load(handle)["last_successful_sync"]
+        recorded = datetime.fromisoformat(raw)
+        if recorded.tzinfo is None or recorded > datetime.now(PACIFIC_TZ):
+            return None
+        return recorded.astimezone(PACIFIC_TZ)
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
+
+
+def save_last_apple_health_sync(now):
+    with APPLE_HEALTH_SYNC_LOCK:
+        previous = read_last_apple_health_sync()
+        if previous is not None and previous >= now:
+            return
+        directory = os.path.dirname(APPLE_HEALTH_SYNC_FILE)
+        temporary = None
+        try:
+            os.makedirs(directory, exist_ok=True)
+            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=directory,
+                                             prefix=".apple-health-sync-", delete=False) as handle:
+                temporary = handle.name
+                json.dump({"last_successful_sync": now.isoformat(timespec="seconds")}, handle)
+            os.replace(temporary, APPLE_HEALTH_SYNC_FILE)
+        except OSError:
+            logging.exception("Could not record Apple Health sync time")
+        finally:
+            if temporary and os.path.exists(temporary):
+                try:
+                    os.unlink(temporary)
+                except OSError:
+                    logging.warning("Could not remove temporary sync timestamp file")
+
+
+def format_last_apple_health_sync():
+    recorded = read_last_apple_health_sync()
+    if recorded is None:
+        return "Last Apple Health sync: not yet recorded"
+    now = datetime.now(PACIFIC_TZ)
+    clock = recorded.strftime("%I:%M %p").lstrip("0")
+    if recorded.date() == now.date():
+        return f"Last Apple Health sync: today at {clock} Pacific"
+    return (f"Last Apple Health sync: {recorded.strftime('%b')} {recorded.day} at "
+            f"{clock} Pacific (not synced today)")
+
+
 def format_today_report(entry_date, *, detailed=False):
     """Use one Food Ledger snapshot for intake totals and optional meal details."""
     entries = list_food_entries(entry_date=entry_date)
@@ -9344,7 +9419,7 @@ def format_today_report(entry_date, *, detailed=False):
             f"{title}\nCalories consumed: {calories:.0f}\nProtein: {protein:.0f}g\n"
             "Health metrics unavailable or not recorded today."
         )
-    lines = [report, "", "Food totals are based on your HealthCoach food log."]
+    lines = [report, format_last_apple_health_sync(), "", "Food totals are based on your HealthCoach food log."]
     if not entries:
         lines.append("No foods logged in HealthCoach today.")
     elif any(row.get("calories") is None or row.get("protein_g") is None for row in entries):
@@ -28371,9 +28446,9 @@ def webhook():
 
     timestamp = now.strftime("%m/%d/%Y %I:%M %p")
 
-    steps = safe_int(data.get("steps"), None)
-    total = safe_float(data.get("total_calories"), None)
-    active = safe_float(data.get("active_calories"), None)
+    steps = parse_health_steps(data.get("steps"))
+    total = parse_nonnegative_health_value(data.get("total_calories"))
+    active = parse_nonnegative_health_value(data.get("active_calories"))
     sleep_raw = data.get("sleep_hours")
     sleep = normalize_sleep_for_sheet(sleep_raw) if sleep_raw not in ("", None) else ""
     rhr_raw = data.get("rhr")
@@ -28383,7 +28458,8 @@ def webhook():
         rhr_measured_at_raw,
         expected_date=now.date(),
     )
-    weight = safe_float(data.get("weight"), None)
+    received_weight = parse_health_weight(data.get("weight"))
+    weight = received_weight
     # Preserve today's existing official weight.
     _, existing_row, _ = get_today_row_index_and_row(
         sheet,
@@ -28392,7 +28468,7 @@ def webhook():
     if (
         existing_row
         and len(existing_row) > 6
-        and existing_row[6] not in ("", None)
+        and parse_health_weight(existing_row[6]) is not None
     ):
         weight = None
 
@@ -28406,10 +28482,7 @@ def webhook():
     )
     dietary = safe_float(data.get("dietary_calories"), None)
     protein = safe_float(data.get("protein"), None)
-    exercise_minutes = safe_float(
-        data.get("exercise_minutes"),
-        None,
-    )
+    exercise_minutes = parse_nonnegative_health_value(data.get("exercise_minutes"))
     cardio_fitness_raw = data.get("cardio_fitness")
     cardio_fitness_measured_at_raw = data.get(
         "cardio_fitness_measured_at"
@@ -28536,8 +28609,12 @@ def webhook():
             (*timestamped_metrics[2], 11, 18),
             (*timestamped_metrics[3], 12, 19),
         ):
+            valid_raw = (
+                parse_walking_heart_rate(raw_value) if value_index == 12
+                else parse_positive_float(raw_value)
+            )
             if (
-                raw_value not in ("", None)
+                valid_raw is not None
                 and raw_time not in ("", None)
                 and parsed_value is None
                 and padded_existing_row[measured_at_index]
@@ -28614,12 +28691,17 @@ def webhook():
         ),
     ]
 
-    update_or_insert_today(
+    saved = update_or_insert_today(
         sheet,
         row,
         now,
         clear_existing_columns=clear_existing_columns,
     )
+    if saved is True and any(value is not None for value in (
+        steps, total, active, parse_sleep(sleep), rhr, received_weight, hrv,
+        exercise_minutes, cardio_fitness, walking_heart_rate, blood_pressure,
+    )):
+        save_last_apple_health_sync(now)
 
     return {"status": "ok"}, 200
 
