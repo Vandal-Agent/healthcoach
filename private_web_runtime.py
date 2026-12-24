@@ -3,6 +3,7 @@ import logging
 import re
 import threading
 from private_web import create_app
+from private_web_reports import make_reports_reader
 
 def make_live_app(bot, env):
     if env.get("HEALTH_PRIVATE_WEB_ENABLED") != "1":
@@ -33,7 +34,8 @@ def make_live_app(bot, env):
         sync=bot.sync_food_ledger_totals_to_sheet,mutation_lock=bot.TELEGRAM_UPDATE_LOCK,
         sync_status=bot.format_last_apple_health_sync,secure=True,
         record_health=record_health,health_lock=bot.HEALTH_ROW_LOCK,
-        photo_reader=photo_reader, barcode_lookup=barcode_lookup)
+        photo_reader=photo_reader, barcode_lookup=barcode_lookup,
+        report_reader=make_reports_reader(bot))
     web.config["TRUSTED_HOSTS"] = [host]
     return web
 

@@ -10,3 +10,6 @@ nav{gap:clamp(0px,2vw,24px)}nav a{padding:8px 6px;white-space:nowrap;font-size:1
 nav{gap:clamp(0px,1vw,12px);flex-wrap:wrap}nav a{padding:8px 5px;font-size:13px}
 @media(max-width:350px){nav a{padding:6px 3px;font-size:12px}}
 textarea{width:100%;min-height:80px;padding:10px;border:1px solid #b7c9bf;border-radius:9px;background:white;color:inherit;font:inherit;resize:vertical}
+
+/* Keep wrapped navigation clear of page content on narrow screens. */
+@media(max-width:420px){body{padding-bottom:125px}}

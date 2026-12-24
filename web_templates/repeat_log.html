@@ -1,0 +1,16 @@
+{% extends "base.html" %}{% block content %}
+<a class="back" href="{{ url_for('home',day=day) }}">← Back to report</a><h1>Copy previous meals</h1>
+<p>Target day: <strong>{{ day }}</strong>. Copy one meal or the whole recorded day from an earlier date, with the original portions and nutrition.</p>
+<form class="card" method="get" action="{{ url_for('repeat_log') }}">
+<input type="hidden" name="day" value="{{ day }}"><input type="hidden" name="meal" value="{{ preferred }}">
+<label>Copy from <input name="source" type="date" value="{{ source }}" min="{{ source_min }}" max="{{ source_max }}" required></label><button class="primary">View earlier day</button>
+</form>
+<h2>Foods on {{ source }}</h2>
+{% for entry in entries %}<div class="card"><b>{{ entry.canonical_name }}</b><p>{{ 'Snack' if entry.meal_category=='afternoon snack' else entry.meal_category.title() }} · {{ entry.quantity }} serving(s) · {{ fmt(entry.calories) }} kcal{% if entry.quantity_is_estimated %} · Estimated amount{% endif %}</p></div>{% else %}<p class="muted">No food was logged on this date. Choose another day.</p>{% endfor %}
+{% if entries %}<section class="card"><h2>Choose what to copy</h2><p>Matching target meals must be empty. Other meals stay unchanged.</p>
+<form method="post" action="{{ url_for('repeat_review') }}">
+<input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="action" value="{{ action }}"><input type="hidden" name="day" value="{{ day }}"><input type="hidden" name="source" value="{{ source }}">
+<label>Meal<select name="scope"><option value="all" {% if preferred=='all' %}selected{% endif %}>Entire recorded day{% if occupied.intersection(available) %} (matching target meal already filled){% endif %}</option>
+{% for m in available %}<option value="{{ m }}" {% if m==preferred %}selected{% endif %}>{{ 'Snack' if m=='afternoon snack' else m.title() }}{% if m in occupied %} (already logged on target day){% endif %}</option>{% endfor %}
+</select></label><button class="primary">Review copy</button></form></section>{% endif %}
+{% endblock %}

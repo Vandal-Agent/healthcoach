@@ -1,0 +1,5 @@
+{% extends "base.html" %}{% block content %}
+<a class="back" href="{{ url_for('typed_food',day=day,meal=meal) }}">← Cancel / search again</a><h1>Confirm food log</h1>
+<section class="card"><h2>{{ food.canonical_name }}</h2><p>{{ food.serving_description }}</p><p>Log {{ quantity }} servings on {{ day }} for {{ 'Snack' if meal=='afternoon snack' else meal.title() }}.</p><p><strong>{{ fmt(calories) }} kcal</strong>{% if food.protein_g is not none %} · {{ fmt(protein) }} g protein{% endif %}{% if food.verification_status!='verified' %} · Estimated/unverified{% endif %}</p><p>Nothing logged yet.</p>
+<form method="post" action="{{ url_for('typed_food_confirm') }}"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="action" value="{{ action }}"><input type="hidden" name="food_id" value="{{ food.food_id }}"><input type="hidden" name="quantity" value="{{ quantity }}"><input type="hidden" name="day" value="{{ day }}"><input type="hidden" name="meal" value="{{ meal }}"><button class="primary">Confirm log food</button></form></section>
+{% endblock %}

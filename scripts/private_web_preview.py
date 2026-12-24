@@ -4,7 +4,7 @@ Usage: python -m scripts.private_web_preview
 The temporary database is destroyed on exit; no network APIs are called.
 """
 from contextlib import ExitStack, contextmanager
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from secrets import token_urlsafe
 from tempfile import TemporaryDirectory
@@ -37,6 +37,9 @@ def preview_app():
             ledger.save_food_favorite(food_id=f, quantity=1, meal_category=meal)
             if logged:
                 ledger.add_food_entry(entry_date=day, meal_category=meal, food_id=f, quantity=1, logging_source="manual")
+            if meal in ("breakfast", "dinner"):
+                ledger.add_food_entry(entry_date=day-timedelta(days=1), meal_category=meal,
+                    food_id=f, quantity=1, logging_source="manual")
         # Synthetic complete ingredient records allow a safe recipe-builder demo.
         sample_ingredients = []
         for name, calories, protein, carbs, fat, fiber, sugar, sodium in (
@@ -58,10 +61,20 @@ def preview_app():
         # Deliberate demo goal, never stored in real records.
         stack.enter_context(patch.object(goals,"get_latest_weight_goal_calculation",
             return_value={"calorie_target_low":1800,"calorie_target_high":1950}))
+        def report_reader(reference_date, view, days):
+            # Synthetic trend data, never obtained from the real health tracker.
+            records = {reference_date-timedelta(days=i): {
+                "weight": 240.0 + i*.2, "steps": 4200 + 170*i,
+                "exercise_minutes": 20+i, "sleep_hours": 7.25 if i%3 else None,
+                "total_burn": 2300+i*10, "active_calories": 300+i*10,
+            } for i in range(1, min(days, 7)+1)}
+            return {"sheet_available": True, "completed": {"records_by_date": records},
+                "heart": {}, "activity_goals": [], "review_threshold": 1500}
         password = token_urlsafe(18)
         web = create_app(secret=token_urlsafe(48), password_hash=generate_password_hash(password),
             metrics=lambda d:readings if d==day else {}, today=lambda:day, sync=lambda d:None,
-            secure=False, preview=True, sync_status=lambda:"Sample sync · 8:15 AM")
+            secure=False, preview=True, sync_status=lambda:"Sample sync · 8:15 AM",
+            report_reader=report_reader)
         yield web, password
 
 def run():

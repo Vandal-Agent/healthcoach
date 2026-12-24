@@ -67,3 +67,17 @@ A preview pass is not production verification.
   probe for the existing HealthCoach service; confirm authenticated Pantry,
   Food Library and Saved Recipes navigation on the phone. Avoid test writes to
   real nutrition records unless the owner intends them.
+
+## Reports and repeat logging bundle
+- The existing private web and Telegram process share the same database and
+  authentication boundaries. Reports are read-only and use bounded recent
+  Tracker history with Food Ledger nutrition. No new dependency or AI call.
+- In the disposable preview, check report navigation, completed-day dates,
+  missing readings and weight history. Verify the repeat review identifies the
+  exact source/target dates, meals, portions and totals; copy into an empty
+  target meal and check the original day is unchanged. A second confirmation
+  must fail rather than add duplicate entries. Typed input only offers local
+  food suggestions and a confirmed amount; unknown foods are not guessed.
+- On the server, back up both databases and allow the usual 60-second private
+  listener readiness check before deciding whether to roll back. Test reports
+  read-only first; only confirm a food entry that the owner actually ate.

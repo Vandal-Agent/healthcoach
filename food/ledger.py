@@ -359,6 +359,7 @@ def copy_food_entries_to_date(
     source_date: date | str,
     target_date: date | str,
     meal_category: str | None = None,
+    logging_source: str = "telegram_manual",
 ) -> list[dict[str, Any]]:
     """
     Copy exact Food Ledger snapshots to another date.
@@ -379,6 +380,7 @@ def copy_food_entries_to_date(
         if meal_category is not None
         else None
     )
+    source = validate_logging_source(logging_source)
     timestamp = current_timestamp()
     copied_ids: list[int] = []
     copied_food_ids: list[int] = []
@@ -456,7 +458,7 @@ def copy_food_entries_to_date(
                     updated_at
                 )
                 VALUES (
-                    ?, ?, ?, ?, ?, ?, 'telegram_manual', ?, 1,
+                    ?, ?, ?, ?, ?, ?, ?, ?, 1,
                     ?, ?, ?, ?, ?, ?, ?, ?, ?
                 )
                 """,
@@ -467,6 +469,7 @@ def copy_food_entries_to_date(
                     row["nutrition_version_id"],
                     row["quantity"],
                     copied_text,
+                    source,
                     row["quantity_is_estimated"],
                     row["calories"],
                     row["protein_g"],
