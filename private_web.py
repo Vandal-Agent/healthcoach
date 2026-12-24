@@ -2,6 +2,7 @@
 from collections import OrderedDict
 from datetime import datetime, timedelta
 from math import isfinite
+import re
 from secrets import token_urlsafe, compare_digest
 from threading import RLock
 from time import monotonic
@@ -19,11 +20,15 @@ PACIFIC = ZoneInfo("America/Los_Angeles")
 
 
 def create_app(*, secret, password_hash, metrics, sync=None, today=None,
-               secure=True, mutation_lock=None, sync_status=None, preview=False):
+               secure=True, mutation_lock=None, sync_status=None, preview=False,
+               record_health=None, health_lock=None):
     if not isinstance(secret, str) or len(secret) < 32 or not isinstance(password_hash, str) or not password_hash.startswith(("scrypt:", "pbkdf2:")):
         raise ValueError("Private HealthCoach requires an independent secret and password hash.")
     if sync is not None and secure and mutation_lock is None:
         raise ValueError("Production food mutations require a shared bot mutation lock.")
+    if record_health is not None and secure and (health_lock is None or mutation_lock is None):
+        raise ValueError("Production health mutations require shared bot and health locks.")
+    health_lock = health_lock or RLock()
     app = Flask(__name__, template_folder="web_templates", static_folder="web_static")
     app.config.update(SECRET_KEY=secret, SESSION_COOKIE_SECURE=secure,
         SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Strict",
@@ -114,6 +119,7 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
     @app.context_processor
     def common():
         return {"csrf":csrf, "preview":preview, "writable":sync is not None, "meals":MEALS,
+                "health_writable":record_health is not None,
                 "fmt":lambda x: "Not recorded" if x is None else f"{float(x):,.1f}".rstrip("0").rstrip(".")}
 
     @app.before_request
@@ -207,6 +213,78 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
             calories=calories, protein=protein, incomplete=incomplete_cal or incomplete_protein,
             groups=groups, readings=readings, low=low, high=high, protein_goal=DAILY_PROTEIN_GOAL_G,
             sync_text=sync_status() if sync_status else None)
+
+    def health_readings(day):
+        try:
+            return metrics(day) or {}
+        except Exception:
+            abort(503, "Health Tracker is unavailable. Try again shortly.")
+
+    def health_value(kind, raw):
+        raw = raw.strip()
+        if kind == "sleep":
+            match = re.fullmatch(r"(\d{1,2}):(\d{1,2})", raw)
+            if match:
+                hours, minutes = map(int, match.groups())
+                if minutes < 60 and 0 < hours + minutes/60 <= 24:
+                    return f"{hours}:{minutes:02d}"
+            else:
+                try:
+                    hours = float(raw)
+                    if isfinite(hours) and 0 < hours <= 24:
+                        return raw
+                except (ValueError, OverflowError):
+                    pass
+            abort(400, "Enter sleep as hours:minutes (for example 7:15), or decimal hours.")
+        try:
+            weight = float(raw)
+            if isfinite(weight) and 50 <= weight <= 700:
+                return weight
+        except (ValueError, OverflowError):
+            pass
+        abort(400, "Enter weight in pounds between 50 and 700.")
+
+    def health_binding(day, kind, readings):
+        key = "sleep_hours" if kind == "sleep" else "weight"
+        return ("health", str(day), kind, readings.get(key))
+
+    @app.get("/health")
+    def health():
+        if record_health is None:
+            abort(403, "Manual health entry is not enabled.")
+        day = today()
+        readings = health_readings(day)
+        actions = {kind: issue(health_binding(day, kind, readings)) for kind in ("sleep","weight")}
+        sleep = readings.get("sleep_hours")
+        sleep_text = "Not recorded"
+        if sleep is not None:
+            minutes = round(sleep * 60)
+            sleep_text = f"{minutes // 60}h {minutes % 60:02d}m"
+        return render_template("health.html", day=day, readings=readings, actions=actions, sleep_text=sleep_text)
+
+    @app.post("/health/<kind>")
+    def save_health(kind):
+        if record_health is None:
+            abort(403, "Manual health entry is not enabled.")
+        if kind not in ("sleep","weight"):
+            abort(404)
+        day = today()
+        if request.form.get("day") != str(day):
+            abort(409, "The date changed. Reopen Health before recording a value.")
+        value = health_value(kind, request.form.get("value",""))
+        with mutation_lock, health_lock:
+            if today() != day:
+                abort(409, "The date changed. Reopen Health before recording a value.")
+            readings = health_readings(day)
+            consume(health_binding(day, kind, readings))
+            try:
+                ok, message = record_health(day, kind, value)
+            except Exception:
+                abort(503, "Could not confirm the health entry. Check the current value before retrying.")
+            if not ok:
+                abort(409, "The value could not be saved. Reopen Health and try again.")
+            flash(message, "success")
+        return redirect(url_for("health"), code=303)
 
     @app.route("/add", methods=["GET", "POST"])
     def add():

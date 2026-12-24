@@ -2,3 +2,4 @@
 
 input[type=hidden]{display:none!important}.stats .card{min-width:0}.stats span{display:block}.stats p{margin-bottom:0}
 .search .row input{flex:1 1 65%;width:65%}.search .row button{flex:0 0 auto;width:auto}.row>button{flex:0 0 auto}.top form{margin:0}.top .quiet{color:white}
+nav{gap:clamp(0px,2vw,24px)}nav a{padding:8px 6px;white-space:nowrap;font-size:14px}.card h2:first-child{margin-top:0}

@@ -1,0 +1,15 @@
+{% extends "base.html" %}{% block content %}
+<a class="back" href="{{ url_for('home',day=day) }}">‹ Today's report</a>
+<p class="eyebrow">MANUAL HEALTH ENTRY</p><h1>Health</h1><p>{{ day.strftime('%A, %B %d') }}</p>
+<section class="card"><h2>Sleep</h2><p class="muted">Last night’s sleep · recorded on today’s date</p><p>Current: <b>{{ sleep_text }}</b></p>
+<form action="{{ url_for('save_health',kind='sleep') }}" method="post">
+<input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="action" value="{{ actions.sleep }}"><input type="hidden" name="day" value="{{ day }}">
+<label for="sleep">Hours:minutes or decimal hours</label><input id="sleep" name="value" type="text" placeholder="7:15" maxlength="12" required autocomplete="off">
+<button class="primary">Save sleep</button></form></section>
+<section class="card"><h2>Weight</h2><p>Current: <b>{{ fmt(readings.get('weight')) }}{% if readings.get('weight') is not none %} lbs{% endif %}</b></p>
+<form action="{{ url_for('save_health',kind='weight') }}" method="post">
+<input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="action" value="{{ actions.weight }}"><input type="hidden" name="day" value="{{ day }}">
+<label for="weight">Weight (lbs)</label><input id="weight" name="value" type="number" inputmode="decimal" min="50" max="700" step="any" placeholder="240.5" required autocomplete="off">
+<button class="primary">Save weight</button></form></section>
+<p class="muted">Leave either blank if you have no reading. Saving replaces only that measurement for today and updates the same Health Tracker used by Telegram.</p>
+{% endblock %}

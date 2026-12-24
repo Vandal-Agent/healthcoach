@@ -2046,14 +2046,16 @@ def sleep_is_recorded_for_today():
     return parse_sleep(raw_sleep) is not None
 
 
-def set_today_sleep(sleep_text):
+def set_today_sleep(sleep_text, *, expected_date=None):
     normalized_sleep = normalize_sleep_for_sheet(sleep_text)
     if normalized_sleep == "":
         return False, "I couldn't understand that sleep value. Try something like 6:22 or 6.5."
 
     with HEALTH_ROW_LOCK:
         now = datetime.now(PACIFIC_TZ)
-        sheet = get_current_sheet()
+        if expected_date is not None and now.date() != expected_date:
+            return False, "The date changed; reopen the health entry."
+        sheet = get_current_sheet() if expected_date is None else get_sheet_for_date(expected_date)
         today_str = now.strftime("%m/%d/%Y")
         row_index, existing_row, _ = get_today_row_index_and_row(sheet, today_str)
         timestamp = now.strftime("%m/%d/%Y %I:%M %p")
@@ -2092,7 +2094,7 @@ def set_today_sleep(sleep_text):
         )
 
 
-def set_today_weight(weight):
+def set_today_weight(weight, *, expected_date=None):
     """Save one official weight for today; later entries correct it."""
     try:
         normalized_weight = float(weight)
@@ -2107,7 +2109,9 @@ def set_today_weight(weight):
         )
 
     now = datetime.now(PACIFIC_TZ)
-    sheet = get_current_sheet()
+    if expected_date is not None and now.date() != expected_date:
+        return False, "The date changed; reopen the health entry."
+    sheet = get_current_sheet() if expected_date is None else get_sheet_for_date(expected_date)
     today_str = now.strftime("%m/%d/%Y")
     row_index, existing_row, _ = get_today_row_index_and_row(
         sheet,

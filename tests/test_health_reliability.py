@@ -155,3 +155,24 @@ class ReliabilityTests(TestCase):
         self.assertIsNone(metrics["rhr"])
         self.assertIsNone(metrics["hrv"])
         self.assertIsNone(metrics["cardio_fitness"])
+
+    def test_web_manual_entries_use_exact_date_and_preserve_other_readings(self):
+        sheet = MagicMock()
+        existing = row(sleep="6:22",steps="1200",rhr="62")
+        existing[6] = "240.5"
+        sheet.get_all_values.return_value = [app.HEADERS, existing]
+        expected = date(2026,12,23)
+        with patch.object(app,"get_sheet_for_date",return_value=sheet) as get_sheet, patch.object(app,"get_current_sheet") as current:
+            self.assertTrue(app.set_today_sleep("7:15",expected_date=expected)[0])
+            get_sheet.assert_called_with(expected)
+            self.assertEqual(sheet.update.call_args.kwargs["values"][0][4],"7:15")
+            self.assertEqual(sheet.update.call_args.kwargs["values"][0][6],"240.5")
+            self.assertTrue(app.set_today_weight(239.8,expected_date=expected)[0])
+            self.assertEqual(sheet.update.call_args.kwargs["values"][0][6],239.8)
+            self.assertEqual(sheet.update.call_args.kwargs["values"][0][4],"6:22")
+            current.assert_not_called()
+            sheet.reset_mock()
+            self.assertFalse(app.set_today_sleep("7:15",expected_date=date(2026,12,22))[0])
+            self.assertFalse(app.set_today_weight(239.8,expected_date=date(2026,12,22))[0])
+            sheet.update.assert_not_called()
+            sheet.append_row.assert_not_called()

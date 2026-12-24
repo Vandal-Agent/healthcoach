@@ -17,9 +17,13 @@ def make_live_app(bot, env):
     def metrics(day):
         rows = bot.get_recent_rows_read_only(reference_date=day,days_back=0)
         return bot.row_to_metrics(rows[-1]) if rows else None
+    def record_health(day, kind, value):
+        setter = bot.set_today_sleep if kind == "sleep" else bot.set_today_weight
+        return setter(value, expected_date=day)
     web = create_app(secret=secret,password_hash=password_hash,metrics=metrics,
         sync=bot.sync_food_ledger_totals_to_sheet,mutation_lock=bot.TELEGRAM_UPDATE_LOCK,
-        sync_status=bot.format_last_apple_health_sync,secure=True)
+        sync_status=bot.format_last_apple_health_sync,secure=True,
+        record_health=record_health,health_lock=bot.HEALTH_ROW_LOCK)
     web.config["TRUSTED_HOSTS"] = [host]
     return web
 
