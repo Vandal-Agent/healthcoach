@@ -384,7 +384,8 @@ class HealthHistoryTests(unittest.TestCase):
         self.assertIn("5. 7-day averages", message)
         self.assertIn("6. 30-day averages", message)
         self.assertIn("7. Weight history", message)
-        self.assertIn("8. Back", message)
+        self.assertIn("8. Yesterday's summary", message)
+        self.assertIn("9. Back", message)
         self.assertIn(
             ["7-day averages", "30-day averages"],
             keyboard["keyboard"],

@@ -131,11 +131,11 @@ class TodayReportTests(TestCase):
         self.assertGreater(len(self.send.call_args_list), 1)
         self.assertTrue(all(len(c.args[0]) < 4096 for c in self.send.call_args_list))
 
-    def tap(self, entry_id, action):
+    def tap(self, entry_id, action, day="2026-12-21"):
         with patch.object(app, "CHAT_ID", "123"), patch.object(app, "answer_food_receipt_callback"), patch.object(app, "close_food_receipt_choice"):
             self.send.reset_mock()
             app.process_telegram_update({"callback_query": {
-                "id": "cb", "data": f"fcr:2026-12-21:{entry_id}:{action}",
+                "id": "cb", "data": f"fcr:{day}:{entry_id}:{action}",
                 "from": {"id": 123}, "message": {"chat": {"id": 123, "type": "private"}, "message_id": 101},
             }})
         return "\n".join(call.args[0] for call in self.send.call_args_list)
@@ -368,3 +368,130 @@ class TodayReportTests(TestCase):
         self.assertIn("Back", self.send.call_args.args[0])
         self.assertEqual(conversation_engine.get_active_conversation(123)["known_data"]["meal_category"], "breakfast")
         self.sync.assert_not_called()
+
+    def yesterday_report(self):
+        prompt=self.reply("Yesterday")
+        self.assertIn("Yesterday's report",prompt)
+        with patch.object(app,"get_recent_rows_read_only",return_value=[]):
+            return self.reply("Detailed")
+
+    def test_yesterday_report_shows_correct_entries_and_same_totals(self):
+        self.assertIn("Yesterday", app.menu_reply_markup(app.healthcoach_reports_menu_text())["keyboard"][0])
+        self.reply("Yesterday")
+        previous_row=["12/20/2026 08:00 AM","8000","2400","400","7:00"]
+        with patch.object(app,"get_recent_rows_read_only",return_value=[previous_row]) as past:
+            overview=self.reply("Overview")
+            detail=self.reply("Detailed")
+        for msg in (overview,detail):
+            self.assertIn("Yesterday's",msg)
+            self.assertIn("Calories consumed: 1740",msg)
+            self.assertIn("Steps: 8000",msg)
+            self.assertNotIn("2207",msg)
+            self.assertNotIn("Last Apple Health sync",msg)
+        self.assertIn("3 × Tortilla pizza",detail)
+        self.assertNotIn("Apple:", detail)
+        self.assertNotIn("Tortilla pizza", overview)
+        self.assertIn(["+ Breakfast","+ Lunch"],app.menu_reply_markup(detail)["keyboard"])
+        self.assertIn(["Edit food"],app.menu_reply_markup(detail)["keyboard"])
+        self.assertEqual(past.call_count,2)
+        self.assertTrue(all(str(c.kwargs["reference_date"])=="2026-12-20" and c.kwargs["days_back"]==0 for c in past.call_args_list))
+        self.sync.assert_not_called()
+
+    def test_yesterday_favorite_add_refreshes_exact_date(self):
+        ledger.save_food_favorite(food_id=self.apple,quantity=1,meal_category="breakfast")
+        with patch.object(app,"get_recent_rows_read_only",return_value=[]):
+            self.yesterday_report()
+            msg=self.reply("+ Breakfast")
+            self.assertIn("2026-12-20",msg)
+            result=self.reply("1")
+        self.assertIn("Yesterday's detailed report",result)
+        self.assertIn("Calories consumed: 1835",result)
+        self.assertEqual(len(ledger.list_food_entries(entry_date="2026-12-21")),2)
+        self.assertEqual(len(ledger.list_food_entries(entry_date="2026-12-20")),2)
+        self.assertEqual(str(self.sync.call_args.args[0]),"2026-12-20")
+
+    def test_yesterday_other_food_add_and_cancel(self):
+        with patch.object(app,"get_recent_rows_read_only",return_value=[]):
+            self.yesterday_report()
+            self.reply("+ Dinner")
+            self.reply("Other food")
+            self.reply("Apple")
+            self.reply("1")
+            result=self.reply("Log It")
+            self.assertIn("Yesterday's detailed report",result)
+            self.assertIn("Dinner — 95 cal",result)
+            self.reply("+ Lunch")
+            self.reply("Other food")
+            result=self.reply("Cancel")
+            self.assertIn("Yesterday's detailed report",result)
+        self.assertEqual(len(ledger.list_food_entries(entry_date="2026-12-21")),2)
+        self.assertEqual(len(ledger.list_food_entries(entry_date="2026-12-20")),2)
+
+    def test_yesterday_edit_amount_meal_delete_and_return(self):
+        entry=ledger.list_food_entries(entry_date="2026-12-20")[0]
+        old_id=entry["food_entry_id"]
+        with patch.object(app,"get_recent_rows_read_only",return_value=[]):
+            self.yesterday_report()
+            choices=self.reply("Edit food")
+            self.assertIn("Tortilla pizza",choices)
+            self.assertNotIn("Apple",choices)
+            self.assertIn("Editing:",self.tap(old_id,"edit","2026-12-20"))
+            self.tap(old_id,"amount","2026-12-20")
+            with patch.object(app,"CHAT_ID","123"):
+                result=self.reply("2")
+            self.assertIn("Yesterday's detailed report",result)
+            self.assertIn("Calories consumed: 1160",result)
+            self.tap(old_id,"meal","2026-12-20")
+            result=self.tap(old_id,"meal4","2026-12-20")
+            self.assertIn("Dinner — 1160 cal",result)
+            self.tap(old_id,"delete","2026-12-20")
+            self.assertEqual(len(ledger.list_food_entries(entry_date="2026-12-20")),1)
+            result=self.tap(old_id,"remove","2026-12-20")
+            self.assertIn("Yesterday's detailed report",result)
+            self.assertIn("Calories consumed: 0",result)
+            result=self.tap(old_id,"report","2026-12-20")
+            self.assertIn("Yesterday's detailed report",result)
+        self.assertEqual(len(ledger.list_food_entries(entry_date="2026-12-21")),2)
+        self.assertEqual(ledger.list_food_entries(entry_date="2026-12-20"),[])
+
+    def test_yesterday_report_rollover_no_wrong_date_add(self):
+        ledger.save_food_favorite(food_id=self.apple,quantity=1,meal_category="breakfast")
+        with patch.object(app,"get_recent_rows_read_only",return_value=[]):
+            self.yesterday_report()
+            self.reply("+ Breakfast")
+            class Tomorrow(FixedTime):
+                @classmethod
+                def now(cls, tz=None):
+                    value=datetime(2026,12,22,0,1)
+                    return tz.localize(value) if tz else value
+            with patch.object(app,"datetime",Tomorrow):
+                result=self.reply("1")
+            self.assertIn("Yesterday's detailed report",result)
+            self.assertIn("Nothing was logged",result)
+        self.assertEqual(len(ledger.list_food_entries(entry_date="2026-12-20")),1)
+        self.assertEqual(len(ledger.list_food_entries(entry_date="2026-12-21")),2)
+        self.assertEqual(ledger.list_food_entries(entry_date="2026-12-22"),[])
+        self.sync.assert_not_called()
+
+    def test_yesterday_morning_review_shortcut(self):
+        from datetime import date
+        markup=app.morning_food_review_markup(date(2026,12,20))
+        codes=[b["callback_data"] for row in markup["inline_keyboard"] for b in row]
+        self.assertIn("mfr:2026-12-20:report",codes)
+        with patch.object(app,"CHAT_ID","123"), patch.object(app,"answer_food_receipt_callback"), patch.object(app,"get_recent_rows_read_only",return_value=[]):
+            app.process_telegram_update({"callback_query":{"id":"cb","data":"mfr:2026-12-20:report",
+                "from":{"id":123},"message":{"chat":{"id":123,"type":"private"},"message_id":101}}})
+        self.assertIn("Yesterday's detailed report",self.send.call_args.args[0])
+        self.assertEqual(len(ledger.list_food_entries(entry_date="2026-12-20")),1)
+
+    def test_yesterday_view_reads_existing_tracker_without_creating_sheet(self):
+        from unittest.mock import MagicMock
+        tracker = MagicMock()
+        tracker.open.return_value.worksheet.side_effect = app.gspread.WorksheetNotFound("no month")
+        self.reply("Yesterday")
+        with patch.object(app,"get_gspread_client",return_value=tracker), patch.object(app,"get_sheet_for_date") as create_or_open:
+            result=self.reply("Detailed")
+        self.assertIn("Yesterday's detailed report",result)
+        self.assertIn("Calories consumed: 1740",result)
+        create_or_open.assert_not_called()
+        tracker.open.return_value.add_worksheet.assert_not_called()

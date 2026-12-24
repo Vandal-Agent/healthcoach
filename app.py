@@ -1166,14 +1166,15 @@ def menu_reply_markup(message):
         ("7-Day Averages", "30-Day Averages", "Weight History")
     ):
         rows = [["Back", "Cancel"]]
-    elif message.startswith("Today's detailed report"):
+    elif message.startswith(("Today's detailed report", "Yesterday's detailed report")):
         rows = [["Overview", "Detailed"], ["+ Breakfast", "+ Lunch"],
                 ["+ Dinner", "+ Snack"], ["Edit food"], ["Back"]]
-    elif message.startswith(("Today's report", "Today's overview")):
+    elif message.startswith(("Today's report", "Today's overview", "Yesterday's report", "Yesterday's overview")):
         rows = [["Overview", "Detailed"], ["Back"]]
     elif "Reports Menu\n\n" in message:
         rows = [
-            ["Today", "Weekly report"],
+            ["Today", "Yesterday"],
+            ["Weekly report"],
             ["Goals"],
             ["Heart health"],
             ["7-day averages", "30-day averages"],
@@ -2901,6 +2902,7 @@ def morning_food_review_markup(target_date):
     ]
     return {"inline_keyboard": [
         *[buttons[i:i+2] for i in range(0, len(buttons), 2)],
+        [{"text": "Review yesterday's detailed report", "callback_data": prefix + "report"}],
         [{"text": "Nothing missing", "callback_data": prefix + "done"}],
     ]}
 
@@ -2943,6 +2945,9 @@ def handle_morning_food_review_callback(callback):
         send_telegram_msg("That food review was for an earlier day and has expired.", chat_id=chat_id)
         return
     action = match.group(2)
+    if action == "report":
+        open_report_detail(chat_id, "yesterday")
+        return
     if action == "done":
         active = get_active_conversation(chat_id) or {}
         context = active.get("known_data") or {}
@@ -9266,12 +9271,28 @@ def healthcoach_reports_menu_text() -> str:
         "5. 7-day averages\n"
         "6. 30-day averages\n"
         "7. Weight history\n"
-        "8. Back"
+        "8. Yesterday's summary\n"
+        "9. Back"
     )
 
 
-def healthcoach_today_report_menu_text() -> str:
-    return "Today's report\n\n1. Overview\n2. Detailed\n3. Back"
+def healthcoach_today_report_menu_text(mode="today") -> str:
+    label = "Yesterday's" if mode == "yesterday" else "Today's"
+    return f"{label} report\n\n1. Overview\n2. Detailed\n3. Back"
+
+
+def report_target_date(mode, today=None):
+    today = today or datetime.now(PACIFIC_TZ).date()
+    return today - timedelta(days=1) if mode == "yesterday" else today
+
+
+def report_mode_for_date(entry_date):
+    today = datetime.now(PACIFIC_TZ).date()
+    if entry_date == today:
+        return "today"
+    if entry_date == today - timedelta(days=1):
+        return "yesterday"
+    return None
 
 
 def read_last_apple_health_sync():
@@ -9327,11 +9348,19 @@ def format_today_report(entry_date, *, detailed=False):
     entries = list_food_entries(entry_date=entry_date)
     calories = round(sum(float(row.get("calories") or 0) for row in entries), 3)
     protein = round(sum(float(row.get("protein_g") or 0) for row in entries), 3)
-    title = "Today's detailed report" if detailed else "Today's overview"
+    mode = report_mode_for_date(entry_date)
+    label = "Yesterday's" if mode == "yesterday" else "Today's"
+    title = f"{label} detailed report" if detailed else f"{label} overview"
+    if mode == "yesterday":
+        title += f" — {entry_date.isoformat()}"
     try:
-        metrics = get_today_metrics()
+        if mode == "yesterday":
+            rows = get_recent_rows_read_only(reference_date=entry_date, days_back=0)
+            metrics = row_to_metrics(rows[-1]) if rows else None
+        else:
+            metrics = get_today_metrics()
     except Exception:
-        logging.warning("Today's report health metrics unavailable")
+        logging.warning("Food day report health metrics unavailable")
         metrics = None
 
     if metrics:
@@ -9343,11 +9372,14 @@ def format_today_report(entry_date, *, detailed=False):
     else:
         report = (
             f"{title}\nCalories consumed: {calories:.0f}\nProtein: {protein:.0f}g\n"
-            "Health metrics unavailable or not recorded today."
+            f"Health metrics unavailable or not recorded {mode or 'today'}."
         )
-    lines = [report, format_last_apple_health_sync(), "", "Food totals are based on your HealthCoach food log."]
+    lines = [report]
+    if mode != "yesterday":
+        lines.append(format_last_apple_health_sync())
+    lines.extend(["", "Food totals are based on your HealthCoach food log."])
     if not entries:
-        lines.append("No foods logged in HealthCoach today.")
+        lines.append(f"No foods logged in HealthCoach {mode or 'today'}.")
     elif any(row.get("calories") is None or row.get("protein_g") is None for row in entries):
         lines.append("Some logged foods have incomplete nutrition; totals include known values only.")
 
@@ -9399,7 +9431,7 @@ def send_today_report(chat_id, entry_date, *, detailed=False):
         )
         return
     active = get_active_conversation(chat_id)
-    if active and active.get("conversation_type") == "healthcoach_menu" and active.get("current_step") == "today_report":
+    if active and active.get("conversation_type") == "healthcoach_menu" and active.get("current_step") in {"today_report", "yesterday_report"}:
         update_conversation(chat_id=chat_id, known_data={
             "_today_report_display_date": entry_date.isoformat() if detailed else None,
         })
@@ -9410,7 +9442,8 @@ def send_today_report(chat_id, entry_date, *, detailed=False):
             piece = line[start:start + 1800]
             if chunk and len(chunk) + len(piece) + 1 > 1800:
                 send_telegram_msg(chunk, chat_id=chat_id)
-                chunk = "Today's detailed report (continued)"
+                chunk = ("Yesterday's detailed report (continued)" if report_mode_for_date(entry_date) == "yesterday"
+                         else "Today's detailed report (continued)")
             chunk += ("\n" if chunk else "") + piece
     if chunk:
         send_telegram_msg(chunk, chat_id=chat_id)
@@ -9425,7 +9458,9 @@ def show_today_report_edit_choices(chat_id, entry_date):
                           chat_id=chat_id)
         return
     if not entries:
-        send_telegram_msg("Today's detailed report\nNo foods logged in HealthCoach today. Nothing to edit.",
+        mode = report_mode_for_date(entry_date) or "today"
+        label = "Yesterday's" if mode == "yesterday" else "Today's"
+        send_telegram_msg(f"{label} detailed report\nNo foods logged in HealthCoach {mode}. Nothing to edit.",
                           chat_id=chat_id)
         return
     positions = {meal: index for index, meal in enumerate(MEAL_DISPLAY_ORDER)}
@@ -9435,7 +9470,7 @@ def show_today_report_edit_choices(chat_id, entry_date):
     # Number duplicate entries individually and bind each button to its ledger ID.
     # Batch long logs so buttons and their corresponding labels stay together.
     for offset in range(0, len(entries), 8):
-        lines = ["Choose the food entry to edit:", ""]
+        lines = [f"Choose the food entry to edit ({entry_date.isoformat()}):", ""]
         buttons = []
         for number, entry in enumerate(entries[offset:offset + 8], offset + 1):
             calories = entry.get("calories")
@@ -9450,21 +9485,29 @@ def show_today_report_edit_choices(chat_id, entry_date):
                           reply_markup={"inline_keyboard": keyboard})
 
 
-def open_today_report_detail(chat_id):
+def open_report_detail(chat_id, mode):
+    target = report_target_date(mode)
     start_conversation(
         chat_id=chat_id, conversation_type="healthcoach_menu",
-        current_step="today_report", known_data={}, missing_fields=[],
+        current_step=f"{mode}_report", known_data={}, missing_fields=[],
     )
-    send_today_report(chat_id, datetime.now(PACIFIC_TZ).date(), detailed=True)
+    send_today_report(chat_id, target, detailed=True)
+
+
+def open_today_report_detail(chat_id):
+    open_report_detail(chat_id, "today")
+
+
+def active_food_report_mode(chat_id):
+    active = get_active_conversation(chat_id)
+    if active and active.get("conversation_type") == "healthcoach_menu":
+        return {"today_report": "today", "yesterday_report": "yesterday"}.get(active.get("current_step"))
+    return None
 
 
 def in_today_report(chat_id, entry):
-    active = get_active_conversation(chat_id)
-    return bool(
-        active and active.get("conversation_type") == "healthcoach_menu"
-        and active.get("current_step") == "today_report"
-        and entry["entry_date"] == datetime.now(PACIFIC_TZ).date().isoformat()
-    )
+    mode = active_food_report_mode(chat_id)
+    return bool(mode and entry["entry_date"] == report_target_date(mode).isoformat())
 
 
 def refresh_today_report_after_receipt(chat_id, entry):
@@ -10416,7 +10459,7 @@ QUICK_LOG_SNACK_MEALS = {"before breakfast", "school snack", "afternoon snack", 
 def quick_log_context(data):
     return {
         key: data[key]
-        for key in ("_quick_log_category", "_quick_log_last", "_quick_log_save_entries", "_morning_food_review", "_report_quick_log_date")
+        for key in ("_quick_log_category", "_quick_log_last", "_quick_log_save_entries", "_morning_food_review", "_report_quick_log_date", "_report_quick_log_mode")
         if key in data
     }
 
@@ -10455,7 +10498,7 @@ def quick_log_favorite_name(favorite):
 
 def show_quick_log(
     chat_id, category, *, last_entry=None, notice=None, save_entries=None,
-    from_main=False, report_date=None,
+    from_main=False, report_date=None, report_mode="today",
 ):
     """Show one category and bind its displayed choices to favorite IDs."""
     meals = QUICK_LOG_SNACK_MEALS if category == "Snack" else {category.lower()}
@@ -10464,6 +10507,8 @@ def show_quick_log(
         if favorite["meal_category"] in meals
     ]
     lines = [f"Quick Log — {category}", ""]
+    if report_date and report_mode == "yesterday":
+        lines.extend([f"Logging for yesterday ({report_date}).", ""])
     if report_date and category == "Snack":
         lines.extend(["Logging under Afternoon Snack.", ""])
     if notice:
@@ -10489,7 +10534,7 @@ def show_quick_log(
         known_data={
             "_quick_log_category": category,
             "_quick_log_from_main": from_main,
-            **({"_report_quick_log_date": report_date} if report_date else {}),
+            **({"_report_quick_log_date": report_date, "_report_quick_log_mode": report_mode} if report_date else {}),
             "_quick_log_ids": [favorite["food_favorite_id"] for favorite in favorites],
             "_quick_log_last": last_entry,
             "_quick_log_save_entries": (
@@ -10702,10 +10747,11 @@ def report_quick_log_meal(category):
 
 def handle_quick_log_menu(chat_id, step, reply, data):
     report_date = data.get("_report_quick_log_date")
+    report_mode = data.get("_report_quick_log_mode", "today")
     if report_date:
         # This report shortcut never opens favorite-management or receipt-save menus.
         if reply in {"done", "back", "cancel"}:
-            open_today_report_detail(chat_id)
+            open_report_detail(chat_id, report_mode)
             return
         if reply == "other food":
             start_conversation(
@@ -10713,14 +10759,15 @@ def handle_quick_log_menu(chat_id, step, reply, data):
                 known_data={
                     "meal_category": report_quick_log_meal(data["_quick_log_category"]),
                     "_entry_date": report_date, "_report_quick_log_date": report_date,
+                    "_report_quick_log_mode": report_mode,
                 },
                 missing_fields=[],
             )
-            send_telegram_msg("What food did you have? Reply Back to return to today's detailed report.",
+            send_telegram_msg(f"What food did you have for {report_mode} ({report_date})? Reply Back to return to the detailed report.",
                               chat_id=chat_id, remove_keyboard=True)
             return
         if reply == "manage favorites":
-            show_quick_log(chat_id, data["_quick_log_category"], report_date=report_date)
+            show_quick_log(chat_id, data["_quick_log_category"], report_date=report_date, report_mode=report_mode)
             return
     if step.startswith("quick_log_manage_"):
         handle_manage_favorites(chat_id, step, reply, data)
@@ -10865,14 +10912,14 @@ def handle_quick_log_menu(chat_id, step, reply, data):
     if favorite is None:
         show_quick_log(
             chat_id, category, last_entry=last_entry, save_entries=save_entries,
-            notice="Choose an item from this list.", report_date=report_date,
+            notice="Choose an item from this list.", report_date=report_date, report_mode=report_mode,
         )
         return
 
     now = datetime.now(PACIFIC_TZ)
     target_date = date.fromisoformat(report_date) if report_date else now.date()
-    if target_date != now.date():
-        open_today_report_detail(chat_id)
+    if target_date != report_target_date(report_mode, now.date()):
+        open_report_detail(chat_id, report_mode)
         return
     meal = report_quick_log_meal(category) if report_date else quick_log_meal(now)
     food_id = int(favorite["food_id"])
@@ -10884,7 +10931,7 @@ def handle_quick_log_menu(chat_id, step, reply, data):
     ):
         show_quick_log(
             chat_id, category, last_entry=last_entry, save_entries=save_entries,
-            notice=f"{name} was just logged.", report_date=report_date,
+            notice=f"{name} was just logged.", report_date=report_date, report_mode=report_mode,
         )
         return
     try:
@@ -10896,7 +10943,7 @@ def handle_quick_log_menu(chat_id, step, reply, data):
     except ValueError as error:
         show_quick_log(
             chat_id, category, last_entry=last_entry, save_entries=save_entries,
-            notice=str(error), report_date=report_date,
+            notice=str(error), report_date=report_date, report_mode=report_mode,
         )
         return
     notice = quick_log_sync_notice(
@@ -10906,7 +10953,7 @@ def handle_quick_log_menu(chat_id, step, reply, data):
     if report_date:
         if "Google Sheet totals could not be updated" in notice:
             send_telegram_msg(notice, chat_id=chat_id)
-        open_today_report_detail(chat_id)
+        open_report_detail(chat_id, report_mode)
         return
     show_quick_log(
         chat_id, category, notice=notice,
@@ -11251,7 +11298,11 @@ def handle_food_receipt_callback(callback):
         show_healthcoach_home(chat_id, "/menu")
         return
     if match is not None and match.group(3) == "report":
-        open_today_report_detail(chat_id)
+        mode = report_mode_for_date(parse_food_entry_date(match.group(1)))
+        if mode is None:
+            send_telegram_msg("That report was for an earlier day. Open Reports to view today or yesterday.", chat_id=chat_id)
+            return
+        open_report_detail(chat_id, mode)
         return
     entry, action = food_receipt_entry(code)
     if entry is None:
@@ -11259,13 +11310,14 @@ def handle_food_receipt_callback(callback):
         return
     name = food_receipt_name(entry)
     if action == "edit":
-        if entry["entry_date"] != datetime.now(PACIFIC_TZ).date().isoformat():
-            send_telegram_msg("That report was for another day. Open today's report to edit today's food.",
+        mode = report_mode_for_date(parse_food_entry_date(entry["entry_date"]))
+        if mode is None:
+            send_telegram_msg("That report was for an earlier day. Open Reports to edit today or yesterday.",
                               chat_id=chat_id)
             return
         start_conversation(
             chat_id=chat_id, conversation_type="healthcoach_menu",
-            current_step="today_report", known_data={}, missing_fields=[],
+            current_step=f"{mode}_report", known_data={"_today_report_display_date":entry["entry_date"]}, missing_fields=[],
         )
         calories = entry.get("calories")
         cal_text = f"{calories:g} calories" if calories is not None else "Calories unavailable"
@@ -11286,7 +11338,7 @@ def handle_food_receipt_callback(callback):
             missing_fields=[],
         )
         prompt_id = send_telegram_msg(
-            f"Change amount for {name}.\nCurrent amount: {entry['quantity']:g} serving(s).\n"
+            f"Change amount for {name}.\nDate: {entry['entry_date']}\nCurrent amount: {entry['quantity']:g} serving(s).\n"
             "Type the new number of servings (e.g. 0.5 or 2), or Cancel.",
             chat_id=chat_id, remove_keyboard=True,
         )
@@ -11390,9 +11442,9 @@ def handle_food_receipt_amount_reply(message, chat_id, text):
     if lowered in {"cancel", "back", "done", "exit", "quit", "close"}:
         restore_food_receipt_conversation(chat_id, pending)
         send_telegram_msg("No change made. Type /menu to return home.", chat_id=chat_id, remove_keyboard=True)
-        active = get_active_conversation(chat_id)
-        if active and active.get("conversation_type") == "healthcoach_menu" and active.get("current_step") == "today_report":
-            send_today_report(chat_id, datetime.now(PACIFIC_TZ).date(), detailed=True)
+        mode = active_food_report_mode(chat_id)
+        if mode:
+            open_report_detail(chat_id, mode)
         return True
     code = data.get("receipt_code") or ""
     entry, _ = food_receipt_entry(code)
@@ -12114,12 +12166,13 @@ def process_telegram_update(update):
         report_context = active_conversation.get("known_data") or {}
         report_date = report_context.get("_report_quick_log_date")
         if report_date:
-            if report_date != datetime.now(PACIFIC_TZ).date().isoformat():
-                send_telegram_msg("The day has changed. Nothing was logged. Choose today's meal again.", chat_id=chat_id)
-                open_today_report_detail(chat_id)
+            report_mode = report_context.get("_report_quick_log_mode", "today")
+            if report_date != report_target_date(report_mode).isoformat():
+                send_telegram_msg("The day has changed. Nothing was logged. Choose the meal again.", chat_id=chat_id)
+                open_report_detail(chat_id, report_mode)
                 return
             if lowered_text in {"back", "cancel", "exit", "quit", "close"}:
-                open_today_report_detail(chat_id)
+                open_report_detail(chat_id, report_mode)
                 return
     forced_food_entry_date = None
     typed_food_entry = bool(active_conversation and active_conversation.get("conversation_type") == "typed_food_entry")
@@ -24180,21 +24233,26 @@ def process_telegram_update(update):
             )
             return
 
-        if current_step == "today_report":
+        if current_step in {"today_report", "yesterday_report"}:
+            mode = "yesterday" if current_step == "yesterday_report" else "today"
+            target = report_target_date(mode, today)
             if lowered in {"+ breakfast", "+ lunch", "+ dinner", "+ snack"}:
-                if known_data.get("_today_report_display_date") != today.isoformat():
-                    open_today_report_detail(chat_id)
+                if known_data.get("_today_report_display_date") != target.isoformat():
+                    open_report_detail(chat_id, mode)
                     return
-                show_quick_log(chat_id, lowered[2:].title(), report_date=today.isoformat())
+                show_quick_log(chat_id, lowered[2:].title(), report_date=target.isoformat(), report_mode=mode)
                 return
             if lowered in {"1", "overview", "summary"}:
-                send_today_report(chat_id, today)
+                send_today_report(chat_id, target)
                 return
             if lowered in {"2", "detailed", "detail"}:
-                send_today_report(chat_id, today, detailed=True)
+                send_today_report(chat_id, target, detailed=True)
                 return
             if lowered in {"edit food", "edit"}:
-                show_today_report_edit_choices(chat_id, today)
+                if known_data.get("_today_report_display_date") != target.isoformat():
+                    open_report_detail(chat_id, mode)
+                    return
+                show_today_report_edit_choices(chat_id, target)
                 return
             if lowered in {"3", "back"}:
                 update_conversation(
@@ -24202,15 +24260,17 @@ def process_telegram_update(update):
                 )
                 send_telegram_msg(healthcoach_reports_menu_text(), chat_id=chat_id)
                 return
-            send_telegram_msg(healthcoach_today_report_menu_text(), chat_id=chat_id)
+            send_telegram_msg(healthcoach_today_report_menu_text(mode), chat_id=chat_id)
             return
 
         if current_step == "reports":
-            if lowered in {"1", "today", "today's summary"}:
-                update_conversation(
-                    chat_id=chat_id, current_step="today_report", known_data={}, missing_fields=[],
+            if lowered in {"1", "today", "today's summary", "8", "yesterday", "yesterday's summary"}:
+                mode = "yesterday" if lowered in {"8", "yesterday", "yesterday's summary"} else "today"
+                start_conversation(
+                    chat_id=chat_id, conversation_type="healthcoach_menu",
+                    current_step=f"{mode}_report", known_data={}, missing_fields=[],
                 )
-                send_telegram_msg(healthcoach_today_report_menu_text(), chat_id=chat_id)
+                send_telegram_msg(healthcoach_today_report_menu_text(mode), chat_id=chat_id)
                 return
 
             if lowered in {"2", "weekly", "weekly report"}:
@@ -24301,7 +24361,7 @@ def process_telegram_update(update):
                 send_telegram_msg(message, chat_id=chat_id)
                 return
 
-            if lowered in {"8", "back"}:
+            if lowered in {"9", "back"}:
                 update_conversation(
                     chat_id=chat_id,
                     current_step="main",
@@ -25699,7 +25759,7 @@ def process_telegram_update(update):
                 "keep first",
             }:
                 if known_data.get("_report_quick_log_date"):
-                    open_today_report_detail(chat_id)
+                    open_report_detail(chat_id, known_data.get("_report_quick_log_mode", "today"))
                     return
                 if category := known_data.get("_quick_log_category"):
                     show_quick_log(
@@ -25945,7 +26005,7 @@ def process_telegram_update(update):
                 for component in logged_entries
             ]
             if known_data.get("_report_quick_log_date"):
-                open_today_report_detail(chat_id)
+                open_report_detail(chat_id, known_data.get("_report_quick_log_mode", "today"))
                 return
             if category := known_data.get("_quick_log_category"):
                 latest = quick_log_candidates[-1]
@@ -26122,7 +26182,7 @@ def process_telegram_update(update):
 
         if lowered in {"4", "cancel", "no"}:
             if known_data.get("_report_quick_log_date"):
-                open_today_report_detail(chat_id)
+                open_report_detail(chat_id, known_data.get("_report_quick_log_mode", "today"))
                 return
             cancel_conversation(chat_id)
             send_telegram_msg(
