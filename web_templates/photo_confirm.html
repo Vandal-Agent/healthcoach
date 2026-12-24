@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% block content %}
+
+<h1>Confirm photo action</h1>
+<div class="card"><h2>{{ review.name }}</h2><p>{{ scan.serving }}</p>
+{% if review.operation!='log' %}<p>Save to Pantry{% if item %} · update existing {{ item.display_name }}{% endif %}</p><p>{{ fmt(scan.nutrition.calories) }} kcal per serving. New nutrition may change future logging; past records stay unchanged.</p>{% endif %}
+{% if review.operation!='save' %}<p>Log {{ fmt(review.quantity) }} {{ 'of the photographed plate' if scan.kind=='meal' else 'servings' }} to {{ review.meal.title() }} on {{ review.day }}.</p>
+<p>{{ fmt(scan.nutrition.calories * review.quantity) }} kcal{% if scan.nutrition.protein_g is not none %} · {{ fmt(scan.nutrition.protein_g * review.quantity) }} g protein{% endif %}</p>{% endif %}
+{% if scan.kind=='meal' %}<p class="notice warning">Visual estimate; this is not precise nutrition.</p>{% endif %}
+{% if scan.kind=='barcode' and scan.community %}<p>Community or unverified nutrition must be checked before saving.</p>{% endif %}
+<form method="post" action="{{ url_for('photo_confirm') }}"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="action" value="{{ action }}">{% if scan.kind=='barcode' and scan.community %}<label><input type="checkbox" name="compared" value="yes" required> I compared this product and its nutrition with the package.</label>{% endif %}<button class="primary">{{ 'Confirm save' if review.operation=='save' else 'Confirm log' if review.operation=='log' else 'Confirm save & log' }}</button></form>
+</div><form method="post" action="{{ url_for('photo_cancel') }}"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="action" value="{{ cancel_action }}"><input type="hidden" name="stage" value="confirm"><button class="quiet">Cancel photo review</button></form>{% endblock %}

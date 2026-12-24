@@ -20,10 +20,20 @@ def make_live_app(bot, env):
     def record_health(day, kind, value):
         setter = bot.set_today_sleep if kind == "sleep" else bot.set_today_weight
         return setter(value, expected_date=day)
+    # Existing automatic OpenAI provider only; never silently switch to Gemini.
+    photo_reader = None
+    barcode_lookup = None
+    if (env.get("HEALTH_AUTO_PHOTO_PROVIDER", "").strip().lower() == "openai"
+            and env.get("HEALTH_OPENAI_PHOTO_API_KEY", "").strip()):
+        from food.menu_photo_advisor import analyze_automatic_food_photo
+        from food.barcode_provider import lookup_barcode_nutrition
+        photo_reader = analyze_automatic_food_photo
+        barcode_lookup = lookup_barcode_nutrition
     web = create_app(secret=secret,password_hash=password_hash,metrics=metrics,
         sync=bot.sync_food_ledger_totals_to_sheet,mutation_lock=bot.TELEGRAM_UPDATE_LOCK,
         sync_status=bot.format_last_apple_health_sync,secure=True,
-        record_health=record_health,health_lock=bot.HEALTH_ROW_LOCK)
+        record_health=record_health,health_lock=bot.HEALTH_ROW_LOCK,
+        photo_reader=photo_reader, barcode_lookup=barcode_lookup)
     web.config["TRUSTED_HOSTS"] = [host]
     return web
 
@@ -34,7 +44,9 @@ def start_private_listener(bot, env):
     try:
         web = make_live_app(bot, env)
         from waitress import create_server
+        from private_web_photo import MAX_PHOTO_BODY
         server = create_server(web, host="127.0.0.1", port=5080,
+            max_request_body_size=MAX_PHOTO_BODY, inbuf_overflow=MAX_PHOTO_BODY + 64*1024, connection_limit=16,
             threads=2, trusted_proxy="127.0.0.1",
             trusted_proxy_headers={"x-forwarded-proto"}, clear_untrusted_proxy_headers=True)
         thread = threading.Thread(target=server.run,daemon=True,name="private-healthcoach-web")

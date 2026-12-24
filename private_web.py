@@ -21,7 +21,7 @@ PACIFIC = ZoneInfo("America/Los_Angeles")
 
 def create_app(*, secret, password_hash, metrics, sync=None, today=None,
                secure=True, mutation_lock=None, sync_status=None, preview=False,
-               record_health=None, health_lock=None):
+               record_health=None, health_lock=None, photo_reader=None, barcode_lookup=None):
     if not isinstance(secret, str) or len(secret) < 32 or not isinstance(password_hash, str) or not password_hash.startswith(("scrypt:", "pbkdf2:")):
         raise ValueError("Private HealthCoach requires an independent secret and password hash.")
     if sync is not None and secure and mutation_lock is None:
@@ -30,6 +30,10 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
         raise ValueError("Production health mutations require shared bot and health locks.")
     health_lock = health_lock or RLock()
     app = Flask(__name__, template_folder="web_templates", static_folder="web_static")
+    from private_web_photo import MemoryUploadRequest, MAX_PHOTO_BODY, register_photo_routes
+    app.request_class = MemoryUploadRequest
+    if sync is None:
+        photo_reader = None
     app.config.update(SECRET_KEY=secret, SESSION_COOKIE_SECURE=secure,
         SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Strict",
         SESSION_COOKIE_NAME="healthcoach_private", PERMANENT_SESSION_LIFETIME=timedelta(hours=12),
@@ -119,7 +123,7 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
     @app.context_processor
     def common():
         return {"csrf":csrf, "preview":preview, "writable":sync is not None, "meals":MEALS,
-                "health_writable":record_health is not None,
+                "health_writable":record_health is not None, "photo_enabled":photo_reader is not None,
                 "fmt":lambda x: "Not recorded" if x is None else f"{float(x):,.1f}".rstrip("0").rstrip(".")}
 
     @app.before_request
@@ -138,6 +142,9 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
             session.clear()
             return redirect(url_for("login"))
         if request.method == "POST":
+            if request.endpoint == "photo_upload" and photo_reader is not None:
+                request.max_content_length = MAX_PHOTO_BODY
+                request.max_form_parts = 8
             verify_csrf()
 
     @app.after_request
@@ -166,6 +173,7 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
                     return render_template("login.html", error="Incorrect password."), 401
                 failed_logins.clear()
                 active_sessions.pop(session.get("sid"), None)
+                forget_photo(session.get("sid"))
                 while active_sessions and (len(active_sessions) >= 32 or next(iter(active_sessions.values())) <= now):
                     active_sessions.popitem(last=False)
                 session.clear()
@@ -184,6 +192,7 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
         with token_lock:
             for token in [t for t,v in tokens.items() if v[0] == sid]:
                 tokens.pop(token)
+        forget_photo(sid)
         session.clear()
         return redirect(url_for("login"), code=303)
 
@@ -286,6 +295,14 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
             flash(message, "success")
         return redirect(url_for("health"), code=303)
 
+    def photo_session_active(sid):
+        with login_lock:
+            return active_sessions.get(sid, 0) > monotonic()
+
+    forget_photo = register_photo_routes(app, reader=photo_reader, barcode_lookup=barcode_lookup,
+        today=today, selected_day=selected_day, meal_value=meal_value, issue=issue, consume=consume,
+        mutation_lock=mutation_lock, sync_after=sync_after, session_active=photo_session_active)
+
     @app.route("/add", methods=["GET", "POST"])
     def add():
         day = selected_day(request.values.get("day"))
@@ -320,6 +337,130 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
                         foods.append((food, float(favorite["quantity"])))
         cards = [(f,q,issue(("add",str(day),meal,f["food_id"],f["active_nutrition_version_id"]))) for f,q in foods]
         return render_template("add.html", day=day, meal=meal, query=query, cards=cards)
+
+    # A favorite is a shortcut, not a ledger entry. Managing it must never
+    # create a food log or call the nutrition synchronization callback.
+    def favorite_menu(meal):
+        meal = meal_value(meal)
+        return meal if meal in CORE else "afternoon snack"
+
+    def favorite_ready(food):
+        return (ready(food) and isinstance(food.get("calories"), (float, int))
+                and isfinite(food["calories"]) and food["calories"] >= 0)
+
+    def favorite_in_menu(favorite, meal):
+        return favorite_menu(favorite["meal_category"]) == meal
+
+    def favorite_exists(favorites, food_id, meal):
+        return any(f["food_id"] == food_id and favorite_in_menu(f, meal)
+                   for f in favorites)
+
+    def favorite_add_binding(day, meal, food):
+        return ("favorite-add", str(day), meal, food["food_id"],
+                food["active_nutrition_version_id"])
+
+    def favorite_edit_binding(day, meal, favorite, food, operation):
+        return ("favorite-edit", str(day), meal, operation,
+                favorite["food_favorite_id"], favorite["food_id"],
+                favorite["quantity"], favorite["meal_category"], favorite["updated_at"],
+                food.get("active_nutrition_version_id") if food else None)
+
+    @app.route("/favorites", methods=["GET", "POST"])
+    def favorites():
+        day = selected_day(request.args.get("day"))
+        meal = favorite_menu(request.args.get("meal", "breakfast"))
+        if sync is None:
+            abort(403, "Favorite management is disabled until safe logging is configured.")
+        with mutation_lock:
+            saved = ledger.list_food_favorites()
+            if request.method == "POST" and request.form.get("action"):
+                try:
+                    food_id = int(request.form["food_id"])
+                except (KeyError, ValueError):
+                    abort(400, "Choose a saved food.")
+                food = finder.get_food_location(food_id)
+                if not favorite_ready(food):
+                    abort(409, "That saved food is no longer available with nutrition.")
+                quantity = amount()
+                consume(favorite_add_binding(day, meal, food))
+                if favorite_exists(saved, food_id, meal):
+                    abort(409, "That food is already in this meal's favorites. Edit its amount instead.")
+                ledger.save_food_favorite(food_id=food_id, quantity=quantity, meal_category=meal)
+                flash("Favorite saved. Nothing was logged.", "success")
+                return redirect(url_for("favorites", day=day, meal=meal), code=303)
+
+            query = search_query()
+            favorites_here = [f for f in saved if favorite_in_menu(f, meal)]
+            cards = []
+            if query:
+                results = finder.search_food_locations(query, limit=30)
+                # Pantry display names can differ from the canonical library name.
+                # Include linked Pantry aliases without guessing nutrition.
+                ids = {f["food_id"] for f in results}
+                for food in finder.list_food_locations():
+                    if (food.get("pantry_count") and food["food_id"] not in ids
+                            and query.casefold() in str(food.get("pantry_locations") or "").casefold()):
+                        results.append(food)
+                        ids.add(food["food_id"])
+                for food in results:
+                    if not favorite_ready(food):
+                        continue
+                    exists = favorite_exists(saved, food["food_id"], meal)
+                    token = None if exists else issue(favorite_add_binding(day, meal, food))
+                    cards.append((food, token, exists))
+                    if len(cards) >= 30:
+                        break
+
+        return render_template("favorites.html", day=day, meal=meal, core_meals=CORE,
+                               current_favorites=favorites_here, cards=cards, query=query)
+
+    @app.route("/favorites/<int:favorite_id>", methods=["GET", "POST"])
+    def favorite_edit(favorite_id):
+        day = selected_day(request.args.get("day"))
+        meal = favorite_menu(request.args.get("meal", "breakfast"))
+        if sync is None:
+            abort(403, "Favorite management is disabled until safe logging is configured.")
+        operations = ("amount", "move", "copy", "remove")
+        with mutation_lock:
+            saved = ledger.list_food_favorites()
+            favorite = next((f for f in saved if f["food_favorite_id"] == favorite_id
+                             and favorite_in_menu(f, meal)), None)
+            if favorite is None:
+                abort(409 if request.method == "POST" else 404,
+                      "That favorite no longer exists in this meal menu.")
+            food = finder.get_food_location(favorite["food_id"])
+            if request.method == "POST":
+                operation = request.form.get("operation")
+                if operation not in operations:
+                    abort(400, "Choose a favorite action.")
+                kwargs = {}
+                if operation != "remove" and not favorite_ready(food):
+                    abort(409, "That food is no longer available with usable nutrition. Remove the shortcut instead.")
+                if operation == "amount":
+                    kwargs["quantity"] = amount()
+                elif operation in ("move", "copy"):
+                    destination = request.form.get("destination")
+                    if destination not in CORE or destination == meal:
+                        abort(400, "Choose a different meal menu.")
+                    kwargs["meal_category"] = destination
+                elif request.form.get("confirm") != "yes":
+                    abort(400, "Confirm removal of this shortcut first.")
+                consume(favorite_edit_binding(day, meal, favorite, food, operation))
+                if operation in ("move", "copy") and favorite_exists(saved, favorite["food_id"], destination):
+                    abort(409, "That food is already in the destination meal. Nothing changed.")
+                try:
+                    ledger.manage_food_favorite(favorite_id, action=operation, **kwargs)
+                except ValueError:
+                    abort(409, "That favorite changed or another shortcut already exists. Refresh the menu.")
+                notices = {"amount": "Default amount updated.", "move": "Favorite moved.",
+                           "copy": "Favorite copied.", "remove": "Favorite removed."}
+                flash(notices[operation] + " Nothing was logged.", "success")
+                return redirect(url_for("favorites", day=day, meal=meal), code=303)
+            actions = {operation: issue(favorite_edit_binding(day, meal, favorite, food, operation))
+                       for operation in operations}
+        return render_template("favorite_edit.html", day=day, meal=meal,
+                               core_meals=CORE, favorite=favorite, actions=actions,
+                               available=favorite_ready(food))
 
     @app.route("/entry/<int:entry_id>", methods=["GET","POST"])
     def entry(entry_id):
@@ -360,7 +501,10 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
     @app.errorhandler(403)
     @app.errorhandler(404)
     @app.errorhandler(409)
+    @app.errorhandler(413)
+    @app.errorhandler(422)
     @app.errorhandler(429)
+    @app.errorhandler(503)
     def error(exc):
         return render_template("error.html", message=exc.description), exc.code
 

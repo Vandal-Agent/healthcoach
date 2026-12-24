@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block content %}
+{% macro meal_name(category) %}{{ 'Snack' if category == 'afternoon snack' else category.title() }}{% endmacro %}
+<a class="back" href="{{ url_for('add',day=day,meal=meal) }}">← Back to Log {{ meal_name(meal) }}</a>
+<h1>Manage Favorites</h1>
+<p>Choose a meal menu to organize. Nothing will be logged.</p>
+<section class="card">
+  <div class="switch heading">
+    {% for category in core_meals %}
+      <a {% if category==meal %}class="selected" aria-current="page"{% endif %} href="{{ url_for('favorites',day=day,meal=category) }}">{{ meal_name(category) }}</a>
+    {% endfor %}
+  </div>
+</section>
+<h2>{{ meal_name(meal) }} favorites</h2>
+{% for f in current_favorites %}
+<section class="card">
+  <div class="row">
+    <div><h3>{{ f.canonical_name }}</h3><p>{{ f.quantity }} × {{ f.serving_description or 'Serving not recorded' }}</p></div>
+    <a class="button" href="{{ url_for('favorite_edit',day=day,meal=meal,favorite_id=f.food_favorite_id) }}">Manage</a>
+  </div>
+</section>
+{% else %}
+<p class="muted">No favorites saved for {{ meal_name(meal) }} yet.</p>
+{% endfor %}
+<h2>Add a favorite</h2>
+<form method="post" class="card search">
+  <input type="hidden" name="csrf" value="{{ csrf() }}">
+  <label for="query">Search Pantry or Food Library</label>
+  <div class="row"><input id="query" name="query" value="{{ query }}" placeholder="Food name" required minlength="2" maxlength="150"><button class="primary">Search</button></div>
+</form>
+{% if query %}
+  <h2>Search results</h2>
+  {% for f, token, exists in cards %}
+    <section class="card">
+      <h3>{{ f.canonical_name }}</h3>
+      <p>{{ f.serving_description or 'Serving not recorded' }} · {{ fmt(f.calories) }} kcal{% if f.pantry_count %} · In Pantry{% endif %}{% if f.verification_status != 'verified' %} · Estimated/unverified{% endif %}</p>
+      {% if exists %}
+        <p class="muted">Already in this meal's favorites.</p>
+      {% else %}
+        <form method="post" data-food="{{ f.food_id }}">
+          <input type="hidden" name="csrf" value="{{ csrf() }}">
+          <input type="hidden" name="action" value="{{ token }}">
+          <input type="hidden" name="food_id" value="{{ f.food_id }}">
+          <label>Default servings <input name="quantity" type="number" min="0.01" max="100" step="any" value="1" required></label>
+          <button class="primary">Add favorite</button>
+        </form>
+      {% endif %}
+    </section>
+  {% else %}
+    <p class="muted">No matching saved foods with nutrition. Try another search.</p>
+  {% endfor %}
+{% endif %}
+{% endblock %}

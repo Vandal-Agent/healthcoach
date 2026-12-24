@@ -1,0 +1,27 @@
+{% extends "base.html" %}{% block content %}
+
+<h1>{{ 'Nutrition label' if scan.kind=='label' else 'Barcode product' if scan.kind=='barcode' else 'Estimated meal' }}</h1>
+<p>Preview only. Check the detected nutrition before continuing.</p>
+<div class="card">
+<h3>{{ scan.name or 'Unnamed food' }}</h3><p>{{ scan.serving }}</p>
+{% if scan.kind=='barcode' %}<p>Barcode {{ scan.barcode }}{% if scan.community %} · Community/unverified data; compare with the package label.{% endif %}</p>{% endif %}
+{% if scan.kind=='meal' %}<p class="notice warning">Visual estimate, not exact nutrition. Logging uses the midpoint of each range, scaled to how much you ate.</p>
+{% for title,low,high in scan.ranges %}<p>{{ title }}: {{ fmt(low) }}–{{ fmt(high) }}</p>{% endfor %}
+<p>Visible: {{ scan.components|join(', ') }}</p>{% for note in scan.notes %}<p class="muted">{{ note }}</p>{% endfor %}
+{% else %}
+{% for label,field,unit in [('Calories','calories','kcal'),('Protein','protein_g','g'),('Carbs','carbohydrates_g','g'),('Fat','fat_g','g'),('Fiber','fiber_g','g'),('Sugar','sugar_g','g'),('Sodium','sodium_mg','mg')] %}
+<p>{{ label }}: {% if field=='fiber_g' and scan.kind=='label' and scan.label.fiber_less_than_g is not none %}&lt;{{ fmt(scan.label.fiber_less_than_g) }} g{% elif scan.nutrition[field] is none %}Not recorded{% else %}{{ fmt(scan.nutrition[field]) }} {{ unit }}{% endif %}</p>{% endfor %}
+{% endif %}
+</div>
+<form class="card" method="post" action="{{ url_for('photo_review') }}">
+<input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="action" value="{{ action }}">
+{% if scan.kind!='barcode' %}<label>Food name <input name="name" maxlength="120" value="{{ scan.name }}" required></label>{% endif %}
+<label>Date <select name="day"><option value="{{ current }}" {% if day==current %}selected{% endif %}>Today · {{ current }}</option><option value="{{ yesterday }}" {% if day==yesterday %}selected{% endif %}>Yesterday · {{ yesterday }}</option></select></label>
+<label>Meal <select name="meal">{% for m in meals %}<option value="{{ m }}" {% if m==meal %}selected{% endif %}>{{ 'Snack' if m=='afternoon snack' else m.title() }}</option>{% endfor %}</select></label>
+<label>{{ 'Fraction eaten (0.5 = half, 1 = whole plate)' if scan.kind=='meal' else 'Servings eaten (ignored if saving only)' }}
+<input name="quantity" type="number" min="0.01" max="{{ 1 if scan.kind=='meal' else 100 }}" step="any" value="1" required></label>
+<label>What would you like to do? <select name="operation"><option value="log">Log food only</option>{% if scan.kind!='meal' %}<option value="save">Save to Pantry only</option><option value="both">Save to Pantry and log</option>{% endif %}</select></label>
+<button class="primary">Review action</button>
+</form>
+<form method="post" action="{{ url_for('photo_cancel') }}"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="action" value="{{ cancel_action }}"><input type="hidden" name="stage" value="preview"><button class="quiet">Cancel photo review</button></form>
+{% endblock %}

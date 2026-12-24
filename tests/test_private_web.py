@@ -158,3 +158,25 @@ class PrivateWebTests(TestCase):
         self.client.post("/logout",data={"csrf":self.token(report,"csrf")})
         self.client.set_cookie("healthcoach_private",old)
         self.assertEqual(self.client.get("/").status_code,302)
+
+    def test_favorites_dashboard_and_meal_navigation(self):
+        self.login()
+        home=self.client.get("/")
+        self.assertIn(b"Manage favorites",home.data)
+        self.assertIn(b"/favorites?",home.data)
+        self.assertNotIn(b"Log from photo",home.data)
+        meal=self.client.get(f"/add?day={self.day}&meal=breakfast")
+        self.assertIn(b"Manage Favorites",meal.data)
+
+    def test_photo_navigation_when_configured(self):
+        photo_app=private_web.create_app(secret="b"*64,password_hash=generate_password_hash("test-password"),
+            today=lambda:self.day,metrics=lambda d:{},sync=self.synced.append,secure=False,
+            photo_reader=lambda *args,**kwargs:None)
+        self.client=photo_app.test_client()
+        self.login()
+        home=self.client.get("/")
+        self.assertIn(b"Log from photo",home.data)
+        self.assertIn(b"/photo?",home.data)
+        meal=self.client.get(f"/add?day={self.day}&meal=breakfast")
+        self.assertIn(b"Log from photo",meal.data)
+        self.assertIn(b"/photo?",meal.data)

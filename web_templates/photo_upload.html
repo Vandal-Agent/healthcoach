@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% block content %}
+<a class="back" href="{{ url_for('home',day=day) }}">← Back to report</a>
+<h1>Scan food photo</h1><p>Take a photo or choose one from your phone. HealthCoach will check whether it shows a barcode, nutrition label, or actual meal.</p>
+{% if unmatched %}<div class="notice warning">Barcode {{ unmatched }} was read, but no usable nutrition was found. Scan a clear photo of its Nutrition Facts label instead. Nothing saved.</div>{% endif %}
+<form class="card" method="post" enctype="multipart/form-data">
+<input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="action" value="{{ action }}">
+<input type="hidden" name="day" value="{{ day }}"><input type="hidden" name="meal" value="{{ meal }}">
+<label>Photo <input type="file" name="photo" accept="image/*" required></label>
+<p class="muted">JPG, PNG or WebP, up to 6 MB. Send one clear image; the photo is sent to the existing OpenAI recognition provider, without its location metadata.</p>
+<button class="primary">Read photo</button>
+</form><p>Nothing is saved or logged until you confirm.</p>{% endblock %}

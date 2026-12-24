@@ -1,0 +1,9 @@
+# Private web food bundle
+
+The mobile web app is the primary logging and management interface. Telegram continues notifications and coaching, and can still be used for logging. Bundle the two highest-value remaining features: manage meal favorites without logging, and automatically preview package barcodes, nutrition labels and actual meal photos. The web app already uses the shared food ledger and private authenticated sessions; reuse existing nutrition and favorite rules instead of creating separate records or an independent service. The main dashboard and meal logging pages make these tools discoverable. The user explicitly approves the bundled approach to reduce restarts.
+
+Favorites: select Breakfast/Lunch/Dinner/Snack, search the existing library, add a default quantity, change quantity, copy/move between meal menus, and remove only the shortcut. Report accurate status, do not modify food logs. Block stale and duplicate submissions.
+
+Photos: opt-in upload only; accept bounded supported image types, auto-classify with the configured existing photo provider, show a readable preview before any database write, require definite meal, date, quantity/name as appropriate. Never persist photo bytes, send secrets to the browser, or silently log model output. Clear one-time actions on expiry/replay. Reuse versioned food/nutrition and Pantry links; estimates labeled clearly. Do not switch providers, add charges beyond the configured API usage, or modify deployment settings without approval.
+
+Keep all prior functions, date guards, private HTTPS/session protection, CSRF, and lock ordering. No live writes or provider calls in tests. Merge only after isolated tests and full regression suite pass; deploy after approval and verified backup, with readiness polling instead of the short fixed startup wait.

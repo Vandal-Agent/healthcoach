@@ -28,3 +28,4 @@ urllib3==2.6.3
 Werkzeug==3.1.6
 
 waitress==3.0.2
+Pillow==12.1.1

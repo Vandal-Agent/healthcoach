@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block content %}
+{% macro meal_name(category) %}{{ 'Snack' if category == 'afternoon snack' else category.title() }}{% endmacro %}
+{% macro hidden(op) %}
+<input type="hidden" name="csrf" value="{{ csrf() }}">
+<input type="hidden" name="action" value="{{ actions[op] }}">
+<input type="hidden" name="operation" value="{{ op }}">
+{% endmacro %}
+<a class="back" href="{{ url_for('favorites',day=day,meal=meal) }}">← Back to Manage Favorites</a>
+<h1>{{ favorite.canonical_name }}</h1>
+<p>{{ meal_name(meal) }} favorite · {{ favorite.quantity }} × {{ favorite.serving_description or 'Serving not recorded' }}</p>
+<p class="muted">These changes affect only this shortcut. Nothing will be logged, and past food logs stay unchanged.</p>
+{% if available %}
+<section class="card">
+  <h2>Change default amount</h2>
+  <form method="post" data-operation="amount">
+    {{ hidden('amount') }}
+    <label for="quantity">Default servings</label>
+    <input id="quantity" name="quantity" type="number" min="0.01" max="100" step="any" value="{{ favorite.quantity }}" required>
+    <button class="primary">Save amount</button>
+  </form>
+</section>
+{% for op in ['move','copy'] %}
+<section class="card">
+  <h2>{{ op.title() }} to another meal menu</h2>
+  <form method="post" data-operation="{{ op }}">
+    {{ hidden(op) }}
+    <label for="{{ op }}-destination">Destination</label>
+    <select id="{{ op }}-destination" name="destination" required>
+      <option value="">Choose a meal</option>
+      {% for category in core_meals if category != meal %}
+        <option value="{{ category }}">{{ meal_name(category) }}</option>
+      {% endfor %}
+    </select>
+    <button class="primary">{{ op.title() }} favorite</button>
+  </form>
+</section>
+{% endfor %}
+{% else %}
+<p class="notice warning">This food no longer has usable nutrition. Remove its shortcut or update its nutrition before using it.</p>
+{% endif %}
+<section class="card">
+  <h2>Remove favorite</h2>
+  <form method="post" data-operation="remove">
+    {{ hidden('remove') }}
+    <label class="check"><input type="checkbox" name="confirm" value="yes" required> Remove this shortcut only</label>
+    <button class="danger">Remove favorite</button>
+  </form>
+</section>
+{% endblock %}

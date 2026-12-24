@@ -36,3 +36,21 @@ are required for the synthetic preview:
   the ledger is shared and existing records remain intact.
 
 A preview pass is not production verification.
+
+## Food logging bundle (Dec 24)
+- Install the updated pinned dependencies in the existing HealthCoach virtualenv
+  before restarting; image decoding uses Pillow. It does not require a second
+  service, API key, paid Cloudflare plan, or new tunnel. The automatic web
+  preview uses the already-configured OpenAI automatic-photo provider.
+- The server must keep photo upload bounded. Only authenticated photo requests
+  may use the larger route-specific size cap; images are normalized and stripped
+  of metadata before one provider call. Keep preview data private; don't test
+  using real personal data or make a paid API call during automated tests.
+- Favorite operations only modify the shared shortcut list. Verify new favorites
+  are available both from the web and Telegram and no meal was logged during
+  management. For photography, verify login, preview without writing, then
+  confirm a real entry only if intended.
+- The service can need more than four seconds after restart on the small
+  production droplet. Poll loopback readiness for at least 60 seconds before
+  rolling back, verify /login returns 200 and an unauthenticated protected route
+  redirects to login. Never print the tunnel token or environment credentials.
