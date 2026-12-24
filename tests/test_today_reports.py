@@ -6,7 +6,7 @@ from unittest import TestCase
 from unittest.mock import patch
 
 import conversation_engine
-from food import database, ledger, library
+from food import database, finder, ledger, library, pantry
 
 with patch("logging.basicConfig"):
     import app
@@ -24,7 +24,7 @@ class TodayReportTests(TestCase):
         stack = ExitStack()
         self.addCleanup(stack.close)
         root = Path(stack.enter_context(TemporaryDirectory()))
-        for module in (database, ledger, library):
+        for module in (database, finder, ledger, library, pantry):
             stack.enter_context(patch.object(module, "DATABASE_PATH", root / "food.db"))
         database.initialize_database(root / "food.db")
         stack.enter_context(patch.object(conversation_engine, "CONVERSATION_FILE", root / "conversations.json"))
@@ -233,4 +233,138 @@ class TodayReportTests(TestCase):
             result = self.reply("Cancel")
         self.assertIn("Today's detailed report", result)
         self.assertIn("Calories consumed: 385", result)
+        self.sync.assert_not_called()
+
+    def report(self):
+        self.reply("Today")
+        return self.reply("Detailed")
+
+    def test_report_quick_log_buttons_only_on_detail(self):
+        self.reply("Today")
+        overview = self.reply("Overview")
+        detail = self.reply("Detailed")
+        self.assertNotIn(["+ Breakfast", "+ Lunch"], app.menu_reply_markup(overview)["keyboard"])
+        self.assertIn(["+ Breakfast", "+ Lunch"], app.menu_reply_markup(detail)["keyboard"])
+        self.assertIn(["+ Dinner", "+ Snack"], app.menu_reply_markup(detail)["keyboard"])
+
+    def test_report_favorite_uses_selected_meal_and_refreshes(self):
+        ledger.save_food_favorite(food_id=self.pizza, quantity=.25, meal_category="lunch")
+        self.report()
+        result = self.reply("+ Lunch")
+        self.assertIn("Quick Log — Lunch", result)
+        self.assertIn("Tortilla pizza", result)
+        self.assertEqual(len(ledger.list_food_entries(entry_date="2026-12-21")), 2)
+        result = self.reply("1")
+        self.assertIn("Today's detailed report", result)
+        self.assertIn("Calories consumed: 530", result)
+        self.assertIn("Lunch — 145 cal", result)
+        self.assertEqual([e["meal_category"] for e in ledger.list_food_entries(entry_date="2026-12-21") if e["quantity"] == .25], ["lunch"])
+        self.sync.assert_called_once()
+        self.assertEqual(conversation_engine.get_active_conversation(123)["current_step"], "today_report")
+
+    def test_report_snack_favorite_is_not_dinner(self):
+        ledger.save_food_favorite(food_id=self.apple, quantity=.5, meal_category="school snack")
+        self.report()
+        self.assertIn("Apple", self.reply("+ Snack"))
+        result = self.reply("1")
+        self.assertIn("Afternoon Snack — 47.5 cal", result)
+        self.assertIn("Today's detailed report", result)
+
+    def test_report_other_food_confirms_and_returns(self):
+        self.report()
+        self.reply("+ Lunch")
+        self.reply("Other food")
+        result = self.reply("Tortilla pizza")
+        self.assertIn("servings", result.lower())
+        result = self.reply("1")
+        self.assertIn("Lunch", result)
+        self.assertEqual(len(ledger.list_food_entries(entry_date="2026-12-21")), 2)
+        result = self.reply("Log It")
+        self.assertIn("Today's detailed report", result)
+        self.assertIn("Lunch — 580 cal", result)
+        self.assertIn("Calories consumed: 965", result)
+        self.sync.assert_called_once()
+
+    def test_report_back_from_empty_favorites(self):
+        self.report()
+        self.assertIn("No favorites", self.reply("+ Lunch"))
+        self.assertIn("Today's detailed report", self.reply("Back"))
+        self.assertEqual(len(ledger.list_food_entries(entry_date="2026-12-21")), 2)
+        self.sync.assert_not_called()
+
+    def test_report_cancel_typed_food_returns_without_logging(self):
+        self.report()
+        self.reply("+ Breakfast")
+        self.reply("Other food")
+        self.reply("Apple")
+        self.reply("0.5")
+        result = self.reply("Cancel")
+        self.assertIn("Today's detailed report", result)
+        self.assertEqual(len(ledger.list_food_entries(entry_date="2026-12-21")), 2)
+        self.sync.assert_not_called()
+
+    def test_report_favorite_duplicate_does_not_add_another(self):
+        ledger.save_food_favorite(food_id=self.apple, quantity=.5, meal_category="lunch")
+        self.report()
+        self.reply("+ Lunch")
+        self.reply("1")
+        self.reply("+ Lunch")
+        result = self.reply("1")
+        self.assertIn("just logged", result)
+        self.assertEqual(len(ledger.list_food_entries(entry_date="2026-12-21")), 3)
+        self.sync.assert_called_once()
+
+    def test_report_date_rollover_prevents_log(self):
+        ledger.save_food_favorite(food_id=self.apple, quantity=.5, meal_category="lunch")
+        self.report()
+        self.reply("+ Lunch")
+        class Tomorrow(FixedTime):
+            @classmethod
+            def now(cls, tz=None):
+                value = datetime(2026, 12, 22, 0, 1)
+                return tz.localize(value) if tz else value
+        with patch.object(app, "datetime", Tomorrow):
+            result = self.reply("1")
+        self.assertIn("Today's detailed report", result)
+        self.assertEqual(len(ledger.list_food_entries(entry_date="2026-12-21")), 2)
+        self.assertEqual(ledger.list_food_entries(entry_date="2026-12-22"), [])
+        self.sync.assert_not_called()
+
+    def test_report_favorite_sync_failure_warns_but_refreshes(self):
+        ledger.save_food_favorite(food_id=self.pizza, quantity=.25, meal_category="lunch")
+        self.sync.side_effect = RuntimeError("sheet offline")
+        self.report()
+        self.reply("+ Lunch")
+        result = self.reply("1")
+        self.assertIn("Google Sheet totals could not be updated", result)
+        self.assertIn("Today's detailed report", result)
+        self.assertIn("Lunch — 145 cal", result)
+
+    def test_report_other_food_midnight_confirmation_does_not_log(self):
+        self.report()
+        self.reply("+ Lunch")
+        self.reply("Other food")
+        self.reply("Tortilla pizza")
+        self.reply("1")
+        class Tomorrow(FixedTime):
+            @classmethod
+            def now(cls, tz=None):
+                value = datetime(2026, 12, 22, 0, 1)
+                return tz.localize(value) if tz else value
+        with patch.object(app, "datetime", Tomorrow):
+            result = self.reply("Log It")
+        self.assertIn("Today's detailed report", result)
+        self.assertEqual(len(ledger.list_food_entries(entry_date="2026-12-21")), 2)
+        self.assertEqual(ledger.list_food_entries(entry_date="2026-12-22"), [])
+        self.sync.assert_not_called()
+
+    def test_report_photo_does_not_discard_meal_selection(self):
+        self.report()
+        self.reply("+ Breakfast")
+        self.reply("Other food")
+        with patch.object(app, "download_telegram_photo") as download:
+            app.process_telegram_update({"message":{"chat":{"id":123},"photo":[{"file_id":"test"}]}})
+        download.assert_not_called()
+        self.assertIn("Back", self.send.call_args.args[0])
+        self.assertEqual(conversation_engine.get_active_conversation(123)["known_data"]["meal_category"], "breakfast")
         self.sync.assert_not_called()

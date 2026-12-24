@@ -1162,7 +1162,8 @@ def menu_reply_markup(message):
     ):
         rows = [["Back", "Cancel"]]
     elif message.startswith("Today's detailed report"):
-        rows = [["Overview", "Detailed"], ["Edit food"], ["Back"]]
+        rows = [["Overview", "Detailed"], ["+ Breakfast", "+ Lunch"],
+                ["+ Dinner", "+ Snack"], ["Edit food"], ["Back"]]
     elif message.startswith(("Today's report", "Today's overview")):
         rows = [["Overview", "Detailed"], ["Back"]]
     elif "Reports Menu\n\n" in message:
@@ -9396,6 +9397,11 @@ def send_today_report(chat_id, entry_date, *, detailed=False):
             chat_id=chat_id,
         )
         return
+    active = get_active_conversation(chat_id)
+    if active and active.get("conversation_type") == "healthcoach_menu" and active.get("current_step") == "today_report":
+        update_conversation(chat_id=chat_id, known_data={
+            "_today_report_display_date": entry_date.isoformat() if detailed else None,
+        })
     # Keep within Telegram's limit even for very long food logs.
     chunk = ""
     for line in report.split("\n"):
@@ -10409,7 +10415,7 @@ QUICK_LOG_SNACK_MEALS = {"before breakfast", "school snack", "afternoon snack", 
 def quick_log_context(data):
     return {
         key: data[key]
-        for key in ("_quick_log_category", "_quick_log_last", "_quick_log_save_entries", "_morning_food_review")
+        for key in ("_quick_log_category", "_quick_log_last", "_quick_log_save_entries", "_morning_food_review", "_report_quick_log_date")
         if key in data
     }
 
@@ -10448,7 +10454,7 @@ def quick_log_favorite_name(favorite):
 
 def show_quick_log(
     chat_id, category, *, last_entry=None, notice=None, save_entries=None,
-    from_main=False,
+    from_main=False, report_date=None,
 ):
     """Show one category and bind its displayed choices to favorite IDs."""
     meals = QUICK_LOG_SNACK_MEALS if category == "Snack" else {category.lower()}
@@ -10457,6 +10463,8 @@ def show_quick_log(
         if favorite["meal_category"] in meals
     ]
     lines = [f"Quick Log — {category}", ""]
+    if report_date and category == "Snack":
+        lines.extend(["Logging under Afternoon Snack.", ""])
     if notice:
         lines.extend([notice, ""])
     if last_entry:
@@ -10468,7 +10476,9 @@ def show_quick_log(
         serving = favorite["serving_description"]
         amount = serving if favorite["quantity"] == 1 else f"{quantity} × {serving}"
         lines.append(f"{index}. {quick_log_favorite_name(favorite)} — {amount}")
-    lines.extend(["", "Other food | Done | Back", "Manage Favorites"])
+    lines.extend(["", "Other food | Done | Back"])
+    if not report_date:
+        lines.append("Manage Favorites")
     if last_entry:
         lines.append("Undo | Change amount | Save to Quick Log")
     start_conversation(
@@ -10478,6 +10488,7 @@ def show_quick_log(
         known_data={
             "_quick_log_category": category,
             "_quick_log_from_main": from_main,
+            **({"_report_quick_log_date": report_date} if report_date else {}),
             "_quick_log_ids": [favorite["food_favorite_id"] for favorite in favorites],
             "_quick_log_last": last_entry,
             "_quick_log_save_entries": (
@@ -10684,7 +10695,32 @@ def handle_manage_favorites(chat_id, step, reply, data):
     return_to_log(notice)
 
 
+def report_quick_log_meal(category):
+    return "afternoon snack" if category == "Snack" else category.lower()
+
+
 def handle_quick_log_menu(chat_id, step, reply, data):
+    report_date = data.get("_report_quick_log_date")
+    if report_date:
+        # This report shortcut never opens favorite-management or receipt-save menus.
+        if reply in {"done", "back", "cancel"}:
+            open_today_report_detail(chat_id)
+            return
+        if reply == "other food":
+            start_conversation(
+                chat_id=chat_id, conversation_type="food_meal", current_step="awaiting_food",
+                known_data={
+                    "meal_category": report_quick_log_meal(data["_quick_log_category"]),
+                    "_entry_date": report_date, "_report_quick_log_date": report_date,
+                },
+                missing_fields=[],
+            )
+            send_telegram_msg("What food did you have? Reply Back to return to today's detailed report.",
+                              chat_id=chat_id, remove_keyboard=True)
+            return
+        if reply == "manage favorites":
+            show_quick_log(chat_id, data["_quick_log_category"], report_date=report_date)
+            return
     if step.startswith("quick_log_manage_"):
         handle_manage_favorites(chat_id, step, reply, data)
         return
@@ -10828,43 +10864,52 @@ def handle_quick_log_menu(chat_id, step, reply, data):
     if favorite is None:
         show_quick_log(
             chat_id, category, last_entry=last_entry, save_entries=save_entries,
-            notice="Choose an item from this list.",
+            notice="Choose an item from this list.", report_date=report_date,
         )
         return
 
     now = datetime.now(PACIFIC_TZ)
-    meal = quick_log_meal(now)
+    target_date = date.fromisoformat(report_date) if report_date else now.date()
+    if target_date != now.date():
+        open_today_report_detail(chat_id)
+        return
+    meal = report_quick_log_meal(category) if report_date else quick_log_meal(now)
     food_id = int(favorite["food_id"])
     quantity = float(favorite["quantity"])
     name = quick_log_favorite_name(favorite)
     if find_recent_duplicate_entry(
-        entry_date=now.date(), meal_category=meal, food_id=food_id,
+        entry_date=target_date, meal_category=meal, food_id=food_id,
         quantity=quantity, window_minutes=5,
     ):
         show_quick_log(
             chat_id, category, last_entry=last_entry, save_entries=save_entries,
-            notice=f"{name} was just logged.",
+            notice=f"{name} was just logged.", report_date=report_date,
         )
         return
     try:
         entry = add_food_entry(
-            entry_date=now.date(), meal_category=meal, food_id=food_id, quantity=quantity,
+            entry_date=target_date, meal_category=meal, food_id=food_id, quantity=quantity,
             logging_source="telegram_ai", original_text="Quick logged from favorites",
             quantity_is_estimated=False, user_confirmed=True,
         )
     except ValueError as error:
         show_quick_log(
             chat_id, category, last_entry=last_entry, save_entries=save_entries,
-            notice=str(error),
+            notice=str(error), report_date=report_date,
         )
         return
     notice = quick_log_sync_notice(
-        now.date(), f"Logged {name} under {meal.title()}."
+        target_date, f"Logged {name} under {meal.title()}."
     )
     send_food_receipt(chat_id, entry, name)
+    if report_date:
+        if "Google Sheet totals could not be updated" in notice:
+            send_telegram_msg(notice, chat_id=chat_id)
+        open_today_report_detail(chat_id)
+        return
     show_quick_log(
         chat_id, category, notice=notice,
-        last_entry={"id": entry["food_entry_id"], "name": name, "date": now.date().isoformat()},
+        last_entry={"id": entry["food_entry_id"], "name": name, "date": target_date.isoformat()},
     )
 
 
@@ -11423,6 +11468,12 @@ def process_telegram_update(update):
     if photo_sizes:
         file_id = photo_sizes[-1].get("file_id")
         photo_conversation = get_active_conversation(chat_id)
+        if photo_conversation and (photo_conversation.get("known_data") or {}).get("_report_quick_log_date"):
+            send_telegram_msg(
+                "Finish this food entry or reply Back before sending a photo. "
+                "Your selected meal is still open.", chat_id=chat_id,
+            )
+            return
         photo_step = (
             photo_conversation.get("current_step")
             if photo_conversation
@@ -12058,6 +12109,17 @@ def process_telegram_update(update):
         return
 
     active_conversation = get_active_conversation(chat_id)
+    if active_conversation:
+        report_context = active_conversation.get("known_data") or {}
+        report_date = report_context.get("_report_quick_log_date")
+        if report_date:
+            if report_date != datetime.now(PACIFIC_TZ).date().isoformat():
+                send_telegram_msg("The day has changed. Nothing was logged. Choose today's meal again.", chat_id=chat_id)
+                open_today_report_detail(chat_id)
+                return
+            if lowered_text in {"back", "cancel", "exit", "quit", "close"}:
+                open_today_report_detail(chat_id)
+                return
     forced_food_entry_date = None
     typed_food_entry = bool(active_conversation and active_conversation.get("conversation_type") == "typed_food_entry")
     if typed_food_entry:
@@ -24118,6 +24180,12 @@ def process_telegram_update(update):
             return
 
         if current_step == "today_report":
+            if lowered in {"+ breakfast", "+ lunch", "+ dinner", "+ snack"}:
+                if known_data.get("_today_report_display_date") != today.isoformat():
+                    open_today_report_detail(chat_id)
+                    return
+                show_quick_log(chat_id, lowered[2:].title(), report_date=today.isoformat())
+                return
             if lowered in {"1", "overview", "summary"}:
                 send_today_report(chat_id, today)
                 return
@@ -25629,6 +25697,9 @@ def process_telegram_update(update):
                 "cancel",
                 "keep first",
             }:
+                if known_data.get("_report_quick_log_date"):
+                    open_today_report_detail(chat_id)
+                    return
                 if category := known_data.get("_quick_log_category"):
                     show_quick_log(
                         chat_id, category, last_entry=known_data.get("_quick_log_last"),
@@ -25872,6 +25943,9 @@ def process_telegram_update(update):
                 }
                 for component in logged_entries
             ]
+            if known_data.get("_report_quick_log_date"):
+                open_today_report_detail(chat_id)
+                return
             if category := known_data.get("_quick_log_category"):
                 latest = quick_log_candidates[-1]
                 names = ", ".join(entry["name"] for entry in quick_log_candidates)
@@ -26046,6 +26120,9 @@ def process_telegram_update(update):
             return
 
         if lowered in {"4", "cancel", "no"}:
+            if known_data.get("_report_quick_log_date"):
+                open_today_report_detail(chat_id)
+                return
             cancel_conversation(chat_id)
             send_telegram_msg(
                 "Food entry cancelled. Nothing was logged.",
