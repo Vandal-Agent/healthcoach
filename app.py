@@ -20,6 +20,7 @@ from loseit_coaching import (
     build_food_ledger_coaching_data,
     build_weekly_health_report,
 )
+from food.daily_coaching import format_afternoon_coaching
 from food.database import (
     get_pending_unresolved_foods,
     get_portion_profile,
@@ -2843,119 +2844,44 @@ def increment_goal_weeks_if_due(reference_date):
 
 
 def run_130_goal_check():
-    now = datetime.now(PACIFIC_TZ)
-    today = now.date()
-
-    row = get_row_for_date(today)
-    metrics = row_to_metrics(row)
-
-    if not metrics:
-        return send_telegram_msg("1:30 check\nNo data recorded yet today.")
-
-    last_update = parse_timestamp(metrics.get("timestamp"))
-    cutoff = now.replace(hour=13, minute=0, second=0, microsecond=0)
-
-    if not last_update or last_update < cutoff:
-        memory_enabled = True
-
-        if MEMORY_START_DATE:
-            try:
-                configured_start = datetime.strptime(
-                    MEMORY_START_DATE,
-                    "%Y-%m-%d",
-                ).date()
-                memory_enabled = today >= configured_start
-            except ValueError:
-                logging.error(
-                    "Invalid HEALTH_MEMORY_START_DATE: %s",
-                    MEMORY_START_DATE,
-                )
-
-        evaluation_due = now.replace(
-            hour=19,
-            minute=0,
-            second=0,
-            microsecond=0,
-        )
-
-        if memory_enabled:
-            try:
-                case_result = create_case(
-                    case_date=today,
-                    case_type="missing_data",
-                    priority="medium",
-                    observation_code="food_data_missing_after_midday",
-                    observation=(
-                        "No food update was available after the midday check."
-                    ),
-                    supporting_data={
-                        "check_time": now.isoformat(timespec="seconds"),
-                        "last_food_update": (
-                            last_update.isoformat(timespec="seconds")
-                            if last_update
-                            else None
-                        ),
-                        "dietary_cals": metrics.get("dietary_cals", 0),
-                        "protein": metrics.get("protein", 0),
-                    },
-                    data_confidence=0.95,
-                    recommendation_code="update_missing_data",
-                    expected_result="Nutrition data appears later today.",
-                    evaluation_due_at=evaluation_due.isoformat(
-                        timespec="seconds"
-                    ),
-                    tags=["midday", "missing_data"],
-                )
-                logging.info(
-                    "Missing-data Memory Case %s: case_id=%s",
-                    (
-                        "created"
-                        if case_result["created"]
-                        else "already exists"
-                    ),
-                    case_result["case"]["case_id"],
-                )
-            except Exception:
-                logging.exception(
-                    "Could not create missing-data Memory Case"
-                )
-        else:
-            logging.info(
-                "Memory Case collection begins on %s",
-                MEMORY_START_DATE,
-            )
-
-        return send_telegram_msg(
-            "1:30 check\nI do not see a food update after 1:00 PM yet. Update your spreadsheet food totals and I will check your goals."
-        )
-
-    goals = get_active_goals()
-    messages = []
-
-    for goal in goals:
-        goal_type = goal.get("type")
-        target = goal.get("target")
-
-        if goal_type == "protein_early":
-            protein = metrics.get("protein", 0)
-            if protein >= target:
-                messages.append(f"Protein goal hit: {protein:.0f}g by the latest update.")
-            else:
-                messages.append(f"Protein so far: {protein:.0f}g / {target}g.")
-
-        elif goal_type == "steps_daily":
-            steps = metrics.get("steps")
-            if steps is None:
-                messages.append("Steps: not recorded yet.")
-            elif steps >= target:
-                messages.append(f"Steps goal already hit: {steps:,} / {target:,}.")
-            else:
-                messages.append(f"Steps so far: {steps:,} / {target:,}.")
-
-    if not messages:
-        messages.append("No active goals found.")
-
-    return send_telegram_msg("1:30 check\n" + "\n".join(messages))
+    """Use HealthCoach's actual Food Ledger, not the Tracker row's update time."""
+    today = datetime.now(PACIFIC_TZ).date()
+    try:
+        entries = list_food_entries(entry_date=today)
+    except Exception:
+        logging.exception("Afternoon coaching: food ledger unavailable")
+        entries = None
+    try:
+        metrics = get_today_metrics()
+    except Exception:
+        logging.warning("Afternoon coaching: health metrics unavailable")
+        metrics = None
+    try:
+        goals = get_active_goals()
+    except Exception:
+        logging.exception("Afternoon coaching: saved goals unavailable")
+        goals = []
+    try:
+        calculation = get_latest_weight_goal_calculation()
+    except Exception:
+        logging.exception("Afternoon coaching: saved calorie target unavailable")
+        calculation = None
+    pantry_items = []
+    recipes = []
+    if entries and calculation:
+        try:
+            pantry_items = list_pantry_items()
+        except Exception:
+            logging.exception("Afternoon coaching: Pantry unavailable")
+        try:
+            recipes = list_saved_recipes()
+        except Exception:
+            logging.exception("Afternoon coaching: saved recipes unavailable")
+    message = format_afternoon_coaching(
+        entries=entries, metrics=metrics, goals=goals, calculation=calculation,
+        pantry_items=pantry_items, recipes=recipes,
+    )
+    return send_telegram_msg(message + "\n\n" + format_last_apple_health_sync())
 
 
 MORNING_FOOD_REVIEW_THRESHOLD = 1500
