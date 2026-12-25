@@ -65,7 +65,7 @@ def register_restaurant_routes(app,*,today,selected_day,meal_value,issue,consume
         if len(q)>150 or len(q)==1:
             abort(400,"Enter a restaurant name between 2 and 150 characters.")
         return q
-    def render(day,meal,query="",results=None,mode=None,restaurant_name=None):
+    def render(day,meal,query="",results=None,mode=None,restaurant_name=None,source_links=None):
         context=budget(day)
         records=[f for f in finder.list_food_locations() if f.get("restaurant")
             and f.get("verification_source") not in ("archived_user_food","consolidated_food_record")]
@@ -92,6 +92,7 @@ def register_restaurant_routes(app,*,today,selected_day,meal_value,issue,consume
                 item["fit"]=label_fit(item,context)
         return render_template("restaurant.html",day=day,meal=meal,query=query,restaurants=restaurants,
             saved=saved[:40],context=context,results=results,mode=mode,restaurant_name=restaurant_name,
+            source_links=source_links or [],
             online_action=issue(("restaurant-online",str(day),meal)) if online_reader else None,
             photo_action=issue(("restaurant-photo",str(day),meal)) if photo_reader else None)
     @app.get("/restaurant")
@@ -113,6 +114,8 @@ def register_restaurant_routes(app,*,today,selected_day,meal_value,issue,consume
             try:
                 raw=online_reader(query)
                 results=[]
+                source_links=[{"url":safe_url(row.get("source_url")),"title":clean_text(row.get("source_title")) or "Menu source"}
+                    for row in raw.get("sources",[])[:6] if safe_url(row.get("source_url"))]
                 for row in raw.get("items",[])[:3]:
                     url=safe_url(row.get("source_url"))
                     name=clean_text(row.get("item_name"))
@@ -124,7 +127,7 @@ def register_restaurant_routes(app,*,today,selected_day,meal_value,issue,consume
                 abort(503,"Online menu lookup unavailable. Check your API credits or use saved foods. Nothing was logged.")
         finally:
             busy.release()
-        return render(day,meal,query=query,results=results,mode="online")
+        return render(day,meal,query=query,results=results,mode="online",source_links=source_links)
     @app.post("/restaurant/photo")
     def restaurant_photo():
         if photo_reader is None:

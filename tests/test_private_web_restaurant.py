@@ -98,6 +98,18 @@ class RestaurantTests(TestCase):
         self.assertEqual(other.post("/restaurant/online",data={"query":"Test Cafe"}).status_code,302)
         self.online.assert_not_called()
 
+    def test_unlinked_results_show_actual_sources_without_guessed_food(self):
+        self.online.return_value={"items":[],"sources":[
+            {"source_url":"https://example.com/menu","source_title":"Official menu"},
+            {"source_url":"javascript:alert(1)","source_title":"Unsafe"}]}
+        data=self.form(self.client.get("/restaurant"),"/restaurant/online")|{"query":"Test Cafe","day":str(self.day),"meal":"dinner"}
+        res=self.client.post("/restaurant/online",data=data)
+        self.assertEqual(res.status_code,200)
+        self.assertIn(b"Menu sources found",res.data)
+        self.assertIn(b"https://example.com/menu",res.data)
+        self.assertNotIn(b"javascript:alert",res.data)
+        self.assertEqual(self.synced,[])
+
 class ProviderTests(TestCase):
     def test_grounded_source_mandatory(self):
         import json
@@ -132,6 +144,7 @@ class ProviderTests(TestCase):
         args,kwargs=post.call_args
         self.assertEqual(args[0],"https://api.openai.com/v1/responses")
         self.assertEqual(kwargs["json"]["max_tool_calls"],2)
+        self.assertEqual(kwargs["json"]["include"],["web_search_call.action.sources"])
         self.assertFalse(kwargs["json"]["store"])
         self.assertFalse(kwargs["allow_redirects"])
         self.assertNotIn("private-test-key",str(kwargs["json"]))
@@ -153,3 +166,52 @@ class ProviderTests(TestCase):
         context.update(remaining=500,gap=30)
         items=[{"name":"Large dish","calories":800,"protein_g":70},{"name":"Small dish","calories":400,"protein_g":35}]
         self.assertEqual(rank(items,context)[0]["name"],"Small dish")
+
+    def test_actual_item_citation_rescues_nonmatching_model_url(self):
+        import json
+        from food.openai_restaurant import parse_web_response
+        rows=[{"item_name":"8 oz. Top Sirloin","details":"Grilled steak","nutrition_status":"not_published",
+            "calories":300,"protein_g":40,"source_url":"https://wrong.example/steak"},
+            {"item_name":"6 oz. Top Sirloin","details":"Smaller grilled steak","nutrition_status":"published",
+            "calories":320,"protein_g":40,"source_url":"https://different.example/steak"},
+            {"item_name":"Grilled Chicken Breast","details":"Grilled chicken","nutrition_status":"not_published",
+            "calories":400,"protein_g":35,"source_url":"https://different.example/chicken"}]
+        raw=json.dumps({"items":rows})
+        annotations=[]
+        for i,row in enumerate(rows):
+            start=raw.index(json.dumps(row)[1:])
+            annotations.append({"type":"url_citation","url":f"https://official.example/menu/{i}",
+                "title":f"Official menu {i}","start_index":start,"end_index":start+len(json.dumps(row))-2})
+        doc={"status":"completed","output":[{"type":"web_search_call","status":"completed"},
+            {"type":"message","role":"assistant","content":[{"type":"output_text","text":raw,"annotations":annotations}]}]}
+        result=parse_web_response(doc)["items"]
+        self.assertEqual(len(result),3)
+        self.assertEqual(result[1]["source_url"],"https://official.example/menu/1")
+        self.assertEqual(result[1]["calories"],320)
+        self.assertIsNone(result[0]["calories"])
+        self.assertIsNone(result[2]["protein_g"])
+
+    def test_exact_consulted_source_and_tracking_normalization(self):
+        import json
+        from food.openai_restaurant import parse_web_response
+        base={"item_name":"Chicken","details":"Grilled","nutrition_status":"published","calories":350,"protein_g":30}
+        raw=json.dumps({"items":[base|{"source_url":"https://www.example.com/menu/?utm_source=chatgpt.com"},
+            base|{"source_url":"https://example.com/unsupported"}]})
+        doc={"status":"completed","output":[{"type":"web_search_call","status":"completed","action":{"sources":[
+            {"type":"url","url":"https://example.com/menu"}]}},
+            {"type":"message","role":"assistant","content":[{"type":"output_text","text":raw,"annotations":[]}]}]}
+        result=parse_web_response(doc)["items"]
+        self.assertEqual(len(result),1)
+        self.assertEqual(result[0]["source_url"],"https://example.com/menu")
+
+    def test_no_unsafe_order_only_or_conflicting_citations(self):
+        import json
+        from food.openai_restaurant import parse_web_response
+        base={"item_name":"Chicken","details":"Grilled","nutrition_status":"published","calories":350,"protein_g":30,
+            "source_url":"https://other.example/menu"}
+        raw=json.dumps({"items":[base]})
+        # A citation without a URL match or per-item position cannot ground the item.
+        doc={"status":"completed","output":[{"type":"web_search_call","status":"completed"},
+            {"type":"message","role":"assistant","content":[{"type":"output_text","text":raw,
+                "annotations":[{"type":"url_citation","url":"https://official.example/menu","title":"Menu"}]}]}]}
+        self.assertEqual(parse_web_response(doc)["items"],[])
