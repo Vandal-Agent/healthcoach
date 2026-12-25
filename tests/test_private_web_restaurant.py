@@ -110,6 +110,16 @@ class RestaurantTests(TestCase):
         self.assertNotIn(b"javascript:alert",res.data)
         self.assertEqual(self.synced,[])
 
+    def test_online_displays_available_macros_individually(self):
+        self.online.return_value={"items":[{"item_name":"Steak","calories":620,"protein_g":None,
+            "carbohydrates_g":45,"fat_g":25,"sodium_mg":1000,"fiber_g":None,"sugar_g":0,
+            "source_url":"https://example.com/menu","source_title":"Official menu"}]}
+        data=self.form(self.client.get("/restaurant"),"/restaurant/online")|{"query":"Test Cafe","day":str(self.day),"meal":"dinner"}
+        res=self.client.post("/restaurant/online",data=data)
+        self.assertEqual(res.status_code,200)
+        for value in (b"620",b"Carbs: 45 g",b"Fat: 25 g",b"Sodium: 1,000 mg",b"Sugar: 0 g",b"Protein: Not published"):
+            self.assertIn(value,res.data)
+
 class ProviderTests(TestCase):
     def test_grounded_source_mandatory(self):
         import json
@@ -215,3 +225,39 @@ class ProviderTests(TestCase):
             {"type":"message","role":"assistant","content":[{"type":"output_text","text":raw,
                 "annotations":[{"type":"url_citation","url":"https://official.example/menu","title":"Menu"}]}]}]}
         self.assertEqual(parse_web_response(doc)["items"],[])
+
+    def test_nutrition_fields_independent_and_explicit_calorie_recovery(self):
+        import json
+        from food.openai_restaurant import parse_web_response
+        url="https://www.applebees.com/en/menu/seafood/blackened-cajun-salmon"
+        rows=[
+            {"item_name":"Blackened Cajun Salmon","details":"Grilled salmon with sides; the page explicitly lists 640 Cal.",
+             "nutrition_status":"not_published","calories":None,"protein_g":None,"source_url":url},
+            {"item_name":"Another entree","details":"Standard plate with sides",
+             "nutrition":{"calories":620,"protein_g":None,"carbohydrates_g":45,"fat_g":25,"sodium_mg":1000,"fiber_g":None,"sugar_g":0},
+             "source_url":url},
+            {"item_name":"Unknown dish","details":"The sauce adds 100 Cal; the item may be 400–650 calories.",
+             "nutrition_status":"not_published","source_url":url}]
+        doc={"status":"completed","output":[{"type":"web_search_call","status":"completed"},
+            {"type":"message","role":"assistant","content":[{"type":"output_text","text":json.dumps({"items":rows}),
+              "annotations":[{"type":"url_citation","url":url,"title":"Official menu"}]}]}]}
+        result=parse_web_response(doc)["items"]
+        self.assertEqual(len(result),3)
+        self.assertEqual(result[0]["calories"],640)
+        self.assertIsNone(result[0]["protein_g"])
+        self.assertEqual(result[1]["calories"],620)
+        self.assertEqual(result[1]["carbohydrates_g"],45)
+        self.assertEqual(result[1]["sodium_mg"],1000)
+        self.assertEqual(result[1]["sugar_g"],0)
+        self.assertIsNone(result[1]["protein_g"])
+        self.assertIsNone(result[2]["calories"])
+
+    def test_explicit_calorie_recovery_rejects_ambiguous_values(self):
+        from food.openai_restaurant import explicit_published_calories
+        for phrase in ("The menu explicitly lists 100 Cal per ounce.",
+                       "The menu explicitly lists 400 Cal to 600 Cal.",
+                       "The menu explicitly lists 100 Cal for the sauce.",
+                       "The page explicitly lists 400 calories. The menu explicitly lists 600 calories.",
+                       "This might be around 600 calories."):
+            self.assertIsNone(explicit_published_calories(phrase),phrase)
+        self.assertEqual(explicit_published_calories("The page explicitly lists 640 Cal."),640)

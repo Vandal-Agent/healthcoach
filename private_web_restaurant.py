@@ -3,7 +3,7 @@ from threading import BoundedSemaphore
 from flask import abort, render_template, request
 from food import finder, ledger, goals
 from food.daily_coaching import calorie_range, nutrient_summary, DAILY_PROTEIN_GOAL_G
-from food.openai_restaurant import clean_text, safe_url, number
+from food.openai_restaurant import clean_text, safe_url, number, NUTRIENT_LIMITS
 from private_web_photo import sanitize_upload
 
 def budget(day):
@@ -120,9 +120,11 @@ def register_restaurant_routes(app,*,today,selected_day,meal_value,issue,consume
                     url=safe_url(row.get("source_url"))
                     name=clean_text(row.get("item_name"))
                     if url and name:
-                        results.append({"name":name,"calories":number(row.get("calories"),5000),
-                            "protein_g":number(row.get("protein_g"),500),"details":clean_text(row.get("details"),400),
-                            "source_url":url,"source_title":clean_text(row.get("source_title")) or "Menu source"})
+                        results.append({"name":name,**{k:number(row.get(k),limit) for k,limit in NUTRIENT_LIMITS.items()},
+                            "details":clean_text(row.get("details"),400),
+                            "source_url":url,"source_title":clean_text(row.get("source_title")) or "Menu source",
+                            "additional_sources":[{"url":safe_url(link.get("source_url")),"title":clean_text(link.get("source_title")) or "Nutrition source"}
+                                for link in row.get("additional_sources",[])[:3] if safe_url(link.get("source_url"))]})
             except Exception:
                 abort(503,"Online menu lookup unavailable. Check your API credits or use saved foods. Nothing was logged.")
         finally:
