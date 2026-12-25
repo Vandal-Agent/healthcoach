@@ -1,0 +1,39 @@
+{% extends "base.html" %}{% block content %}
+<a class="back" href="{{ url_for('home',day=day) }}">← Back to report</a>
+<h1>Restaurant Coach</h1><p>{{ day.strftime('%A, %B %d') }} · {{ meal.title() }}</p>
+<div class="tool-links" aria-label="Choose meal">{% for option in meals %}<a class="button" href="{{ url_for('restaurant',day=day,meal=option,query=query) }}"{% if option==meal %} aria-current="page"{% endif %}>{{ option.title() }}{% if option==meal %} ✓{% endif %}</a>{% endfor %}</div>
+<section class="card">
+<h2>Your logged progress</h2><p>{{ fmt(context.calories) }} kcal · {{ fmt(context.protein) }} g protein</p>
+{% if context.remaining is not none %}<p><b>{{ fmt(context.remaining) }} kcal</b> to upper saved calorie goal</p>{% else %}<p>Remaining calories unknown (no log, incomplete nutrition or no saved goal).</p>{% endif %}
+{% if context.gap is not none %}<p><b>{{ fmt(context.gap) }} g</b> to {{ context.protein_goal }} g daily protein goal</p>{% endif %}
+<p class="muted">Based only on foods logged for this date. Log anything missing before relying on these numbers; they are not a reason to skip a meal.</p>
+</section>
+<form class="card" action="{{ url_for('restaurant') }}" method="get">
+<input type="hidden" name="day" value="{{ day }}"><input type="hidden" name="meal" value="{{ meal }}">
+<label for="restaurant-query">Find a saved restaurant</label>
+<input id="restaurant-query" name="query" maxlength="150" value="{{ query }}" list="restaurants" placeholder="Restaurant name" required>
+<datalist id="restaurants">{% for name in restaurants %}<option value="{{ name }}">{% endfor %}</datalist>
+<button class="primary">Search saved foods (free)</button>
+</form>
+{% if query %}<h2>Saved foods · {{ query }}</h2>
+<p class="muted">Previously saved nutrition, not a live menu. Confirm portion and current availability.</p>
+{% for f in saved %}<section class="card"><h3>{{ f.name }}</h3><p>{{ f.restaurant }} · {{ f.serving }}</p>
+<p>{{ fmt(f.calories) }} kcal · {{ fmt(f.protein_g) }} g protein</p><p>{{ f.fit }}{% if not f.verified %} · Check nutrition{% endif %}</p>
+{% if f.source_url %}<a href="{{ f.source_url }}" rel="noopener noreferrer">Saved nutrition source</a>{% endif %}
+{% if f.action %}<form action="{{ url_for('add') }}" method="post"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="action" value="{{ f.action }}"><input type="hidden" name="day" value="{{ day }}"><input type="hidden" name="meal" value="{{ meal }}"><input type="hidden" name="food_id" value="{{ f.food_id }}"><div class="row"><label>Servings <input type="number" name="quantity" min="0.01" max="100" step="any" value="1" required></label><button class="primary">Log food</button></div></form>{% endif %}</section>
+{% else %}<p>No saved foods matched. Try a different restaurant or look up the current menu.</p>{% endfor %}{% endif %}
+{% if results is not none %}<h2>{{ 'Current menu suggestions' if mode=='online' else 'Menu photo suggestions' }}{% if restaurant_name %} · {{ restaurant_name }}{% endif %}</h2>
+<p class="muted">Advisory only. {{ 'AI reads cited menu sources; check the published source for exact nutrition and availability.' if mode=='online' else 'Numbers are read from the photo only. Confirm the printed values.' }} Nothing was saved or logged.</p>
+{% for item in results %}<section class="card"><h3>{{ item.name }}</h3><p>{{ item.details }}</p>{% if item.reason %}<p>{{ item.reason }}</p>{% endif %}
+<p>Calories: {{ fmt(item.calories) if item.calories is not none else ('Not printed' if mode=='photo' else 'Not published/verified') }}
+ · Protein: {{ fmt(item.protein_g) ~ ' g' if item.protein_g is not none else ('Not printed' if mode=='photo' else 'Not published/verified') }}</p>
+<p>{{ item.fit }}</p>{% if item.source_url %}<a href="{{ item.source_url }}" rel="noopener noreferrer">{{ item.source_title }}</a>{% endif %}</section>
+{% else %}<p class="notice">No reliable menu choices returned. {{ 'Try a clearer menu photo.' if mode=='photo' else 'Try the full restaurant name and city, or use a menu photo.' }}</p>{% endfor %}{% endif %}
+{% if online_action %}<form class="card" action="{{ url_for('restaurant_online') }}" method="post">
+<h2>Look up current menu</h2><p class="muted">One on-demand OpenAI request, up to two web searches. Uses your existing API credits. No automatic lookup.</p><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="action" value="{{ online_action }}"><input type="hidden" name="day" value="{{ day }}"><input type="hidden" name="meal" value="{{ meal }}">
+<label>Restaurant (include city/state for local places)<input name="query" maxlength="150" value="{{ query }}" required></label><button class="primary">Search online</button></form>{% endif %}
+{% if photo_action %}<form class="card" action="{{ url_for('restaurant_photo') }}" method="post" enctype="multipart/form-data">
+<h2>Scan a menu photo</h2><p class="muted">One image analysis using existing API credits. JPG, PNG or WebP, under 6 MB.</p><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="action" value="{{ photo_action }}"><input type="hidden" name="day" value="{{ day }}"><input type="hidden" name="meal" value="{{ meal }}"><label>Menu image<input type="file" name="photo" accept="image/jpeg,image/png,image/webp" required></label><button class="primary">Read menu</button></form>{% endif %}
+{% if not online_action and not photo_action %}<p class="notice">Online lookup and menu-photo analysis are unavailable; saved foods still work.</p>{% endif %}
+<a class="button" href="{{ url_for('add',day=day,meal=meal) }}">Log another saved food</a>
+{% endblock %}

@@ -81,3 +81,17 @@ A preview pass is not production verification.
 - On the server, back up both databases and allow the usual 60-second private
   listener readiness check before deciding whether to roll back. Test reports
   read-only first; only confirm a food entry that the owner actually ate.
+
+### Restaurant Coach
+The Food tools and per-meal Add screen link to Restaurant Coach. Saved restaurant
+records and day-goal comparisons are local, no API. The optional online search
+and menu photo buttons use the existing HEALTH_AUTO_PHOTO_PROVIDER=openai and
+HEALTH_OPENAI_PHOTO_API_KEY setting; no new environment file or key. Online
+search is deliberately initiated by the user (at most two web tool calls per
+request, and one menu photo analysis per scan). No health metrics are submitted
+to search or photo analysis; only a restaurant name/location or sanitized
+menu image. Results are advisory, not logged, and only actual HTTPS search
+citations are displayed. Published/printed nutrition may be missing; never
+fill missing values with estimates. Saved-food logging uses the existing exact
+meal/date/serving and replay protection. No database migrations or service
+changes. Test free lookup and then one real restaurant lookup/photo after deploy.

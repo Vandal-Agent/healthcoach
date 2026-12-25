@@ -24,18 +24,23 @@ def make_live_app(bot, env):
     # Existing automatic OpenAI provider only; never silently switch to Gemini.
     photo_reader = None
     barcode_lookup = None
+    restaurant_search = restaurant_photo = None
     if (env.get("HEALTH_AUTO_PHOTO_PROVIDER", "").strip().lower() == "openai"
             and env.get("HEALTH_OPENAI_PHOTO_API_KEY", "").strip()):
         from food.menu_photo_advisor import analyze_automatic_food_photo
         from food.barcode_provider import lookup_barcode_nutrition
         photo_reader = analyze_automatic_food_photo
         barcode_lookup = lookup_barcode_nutrition
+        from food.openai_restaurant import search_restaurant_openai, analyze_menu_photo_openai
+        restaurant_search = search_restaurant_openai
+        restaurant_photo = analyze_menu_photo_openai
     web = create_app(secret=secret,password_hash=password_hash,metrics=metrics,
         sync=bot.sync_food_ledger_totals_to_sheet,mutation_lock=bot.TELEGRAM_UPDATE_LOCK,
         sync_status=bot.format_last_apple_health_sync,secure=True,
         record_health=record_health,health_lock=bot.HEALTH_ROW_LOCK,
         photo_reader=photo_reader, barcode_lookup=barcode_lookup,
-        report_reader=make_reports_reader(bot))
+        report_reader=make_reports_reader(bot), restaurant_search=restaurant_search,
+        restaurant_photo=restaurant_photo)
     web.config["TRUSTED_HOSTS"] = [host]
     return web
 

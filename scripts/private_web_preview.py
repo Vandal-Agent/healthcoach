@@ -56,6 +56,9 @@ def preview_app():
         recipes.create_saved_recipe_from_ingredients(
             name="Sample chicken rice bowl", meal_type="dinner", yield_servings=2,
             ingredients=sample_ingredients, preparation_steps=["Combine warmed ingredients."])
+        library.add_food_with_nutrition(canonical_name="Sample grilled chicken", restaurant="Sample Cafe",
+            serving_description="1 entree",serving_amount=1,serving_unit="serving",
+            verification_status="verified",verification_source="user_entered",calories=450,protein_g=42)
         readings = {"steps":5240,"total_cals":1450,"active_cals":320,"sleep_hours":7.25,
                     "exercise_minutes":24,"rhr":63}
         # Deliberate demo goal, never stored in real records.
@@ -74,7 +77,12 @@ def preview_app():
         web = create_app(secret=token_urlsafe(48), password_hash=generate_password_hash(password),
             metrics=lambda d:readings if d==day else {}, today=lambda:day, sync=lambda d:None,
             secure=False, preview=True, sync_status=lambda:"Sample sync · 8:15 AM",
-            report_reader=report_reader)
+            report_reader=report_reader,
+            restaurant_search=lambda q:{"items":[{"item_name":"Sample fish bowl","calories":420,"protein_g":37,
+                "details":"Synthetic demo menu","source_url":"https://example.com/menu","source_title":"Sample source"}]},
+            restaurant_photo=lambda image,**kwargs:{"readable":True,"restaurant_name":"Sample Cafe",
+                "candidates":[{"item_name":"Sample garden salad","printed_calories":250,"printed_protein_g":None,
+                "visible_details":"Synthetic demo photo","recommendation_reason":"Vegetable-rich"}]})
         yield web, password
 
 def run():

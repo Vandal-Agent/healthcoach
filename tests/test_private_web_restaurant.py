@@ -1,0 +1,155 @@
+from contextlib import ExitStack
+from datetime import date
+from io import BytesIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase
+from unittest.mock import Mock, patch
+import re
+from PIL import Image
+from werkzeug.security import generate_password_hash
+from food import database, finder, ledger, library, pantry, goals
+from private_web import create_app
+from food.openai_restaurant import parse_web_response, analyze_menu_photo_openai
+
+class RestaurantTests(TestCase):
+    def setUp(self):
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        root = Path(stack.enter_context(TemporaryDirectory()))
+        for mod in (database, finder, ledger, library, pantry, goals):
+            stack.enter_context(patch.object(mod, "DATABASE_PATH", root/"food.db"))
+        database.initialize_database(root/"food.db")
+        self.day = date(2026,12,24)
+        self.food = library.add_food_with_nutrition(canonical_name="Grilled chicken", restaurant="Test Cafe",
+            serving_description="1 entree", serving_amount=1, serving_unit="serving",
+            verification_status="verified", verification_source="official_restaurant",
+            source_url="https://example.com/menu", calories=450, protein_g=45)["food"]["food_id"]
+        ledger.add_food_entry(entry_date=self.day,meal_category="breakfast",food_id=self.food,quantity=1,logging_source="manual")
+        stack.enter_context(patch.object(goals,"get_latest_weight_goal_calculation",
+            return_value={"calorie_target_low":1800,"calorie_target_high":1950}))
+        self.online=Mock(return_value={"items":[{"item_name":"Fish plate","calories":300,"protein_g":35,
+            "details":"Grilled fish","source_url":"https://example.com/menu","source_title":"Menu"}]})
+        self.photo=Mock(return_value={"readable":True,"restaurant_name":"Test cafe","candidates":[
+            {"item_name":"Salad","printed_calories":250,"printed_protein_g":None,"visible_details":"Vegetables",
+            "recommendation_reason":"Vegetable-rich"}]})
+        self.synced=[]
+        self.app=create_app(secret="x"*64,password_hash=generate_password_hash("test-password"),today=lambda:self.day,
+            metrics=lambda d:{},sync=self.synced.append,secure=False,restaurant_search=self.online,restaurant_photo=self.photo)
+        self.app.testing=True
+        self.client=self.app.test_client()
+        form=self.client.get("/login")
+        self.client.post("/login",data={"csrf":self.token(form,"csrf"),"password":"test-password"})
+    def token(self,res,name):
+        return re.search(rb'name="'+name.encode()+rb'" value="([^"]+)"',res.data)[1].decode()
+    def form(self,page,endpoint):
+        fragment=page.data.split(('action="'+endpoint+'"').encode())[1].split(b'</form>')[0]
+        return {n:re.search(rb'name="'+n.encode()+rb'" value="([^"]+)"',fragment)[1].decode() for n in ("csrf","action")}
+    def test_saved_search_and_goals(self):
+        res=self.client.get("/restaurant?query=Test+Cafe&meal=dinner")
+        self.assertEqual(res.status_code,200)
+        for text in (b"Grilled chicken", b"1,500", b"85", b"45"):
+            self.assertIn(text,res.data)
+        self.online.assert_not_called()
+        self.assertEqual(ledger.get_daily_totals(self.day)["calories"],450)
+        self.assertIn(b"/restaurant",self.client.get("/").data)
+    def test_online_explicit_and_once(self):
+        page=self.client.get("/restaurant?query=Test+Cafe")
+        path="/restaurant/online"
+        data=self.form(page,path)|{"query":"Test Cafe","day":str(self.day),"meal":"dinner"}
+        self.assertEqual(self.client.post(path,data={**data,"csrf":"bad"}).status_code,400)
+        self.online.assert_not_called()
+        res=self.client.post(path,data=data)
+        self.assertEqual(res.status_code,200)
+        self.assertIn(b"Fish plate",res.data)
+        self.assertIn(b"https://example.com/menu",res.data)
+        self.assertEqual(self.client.post(path,data=data).status_code,409)
+        self.online.assert_called_once_with("Test Cafe")
+        self.assertEqual(self.synced,[])
+    def test_photo_missing_protein_and_once(self):
+        page=self.client.get("/restaurant")
+        data=self.form(page,"/restaurant/photo")|{"day":str(self.day),"meal":"dinner"}
+        def upload():
+            buf=BytesIO(); Image.new("RGB",(30,30)).save(buf,format="PNG");buf.seek(0)
+            return data|{"photo":(buf,"menu.png")}
+        r=self.client.post("/restaurant/photo",data=upload())
+        self.assertEqual(r.status_code,200)
+        self.assertIn(b"Salad",r.data)
+        self.assertIn(b"Not printed",r.data)
+        self.assertEqual(self.client.post("/restaurant/photo",data=upload()).status_code,409)
+        self.photo.assert_called_once()
+        self.assertEqual(self.synced,[])
+    def test_provider_failure_safe(self):
+        self.online.side_effect=RuntimeError("secret provider body")
+        page=self.client.get("/restaurant")
+        r=self.client.post("/restaurant/online",data=self.form(page,"/restaurant/online")|
+            {"query":"Test Cafe","day":str(self.day),"meal":"dinner"})
+        self.assertEqual(r.status_code,503)
+        self.assertNotIn(b"secret provider body",r.data)
+    def test_saved_exact_logging_once(self):
+        page=self.client.get("/restaurant?query=Test+Cafe&meal=dinner")
+        data=self.form(page,"/add")|{"day":str(self.day),"meal":"dinner","food_id":str(self.food),"quantity":"0.5"}
+        self.assertEqual(self.client.post("/add",data=data).status_code,303)
+        self.assertEqual(self.client.post("/add",data=data).status_code,409)
+        self.assertEqual(ledger.get_daily_totals(self.day)["calories"],675)
+    def test_unauthenticated(self):
+        other=self.app.test_client()
+        self.assertEqual(other.get("/restaurant").status_code,302)
+        self.assertEqual(other.post("/restaurant/online",data={"query":"Test Cafe"}).status_code,302)
+        self.online.assert_not_called()
+
+class ProviderTests(TestCase):
+    def test_grounded_source_mandatory(self):
+        import json
+        good={"item_name":"Chicken","calories":400,"protein_g":30,"details":"Grilled","source_url":"https://example.com/menu",
+            "nutrition_status":"published"}
+        def document(items):
+            return {"status":"completed","output":[{"type":"web_search_call","status":"completed"},
+                {"type":"message","role":"assistant","content":[{"type":"output_text","text":json.dumps({"items":items}),
+                    "annotations":[{"type":"url_citation","url":"https://example.com/menu","title":"Official menu"}]}]}]}
+        result=parse_web_response(document([good,good|{"source_url":"https://made-up.com"},good|{"nutrition_status":"not_published"}]))
+        self.assertEqual(len(result["items"]),2)
+        self.assertEqual(result["items"][0]["calories"],400)
+        self.assertIsNone(result["items"][1]["calories"])
+        self.assertEqual(result["items"][0]["source_title"],"Official menu")
+    def test_photo_prompt_and_model(self):
+        import json
+        payload={"readable":True,"restaurant_name":"Cafe","candidates":[{"item_name":"Fish","printed_calories":500,
+            "printed_protein_g":None,"visible_details":"Fish","recommendation_reason":"Grilled"}]}
+        with patch("food.openai_restaurant.read_openai_photo",return_value=json.dumps(payload)) as reader:
+            result=analyze_menu_photo_openai(b"x",mime_type="image/jpeg")
+        self.assertIsNone(result["candidates"][0]["printed_protein_g"])
+        self.assertIn("Never estimate",reader.call_args.args[2])
+
+    def test_search_transport_bounded_and_no_key_in_payload(self):
+        from food.openai_restaurant import search_restaurant_openai
+        reply=Mock(status_code=200)
+        reply.json.return_value={"status":"completed","output":[
+            {"type":"web_search_call","status":"completed"},
+            {"type":"message","role":"assistant","content":[{"type":"output_text","text":'{"items":[]}',"annotations":[]}]}]}
+        with patch.dict("os.environ",{"HEALTH_OPENAI_PHOTO_API_KEY":"private-test-key"}),patch("food.openai_restaurant.requests.post",return_value=reply) as post:
+            self.assertEqual(search_restaurant_openai("Cafe in Idaho"),{"items":[]})
+        args,kwargs=post.call_args
+        self.assertEqual(args[0],"https://api.openai.com/v1/responses")
+        self.assertEqual(kwargs["json"]["max_tool_calls"],2)
+        self.assertFalse(kwargs["json"]["store"])
+        self.assertFalse(kwargs["allow_redirects"])
+        self.assertNotIn("private-test-key",str(kwargs["json"]))
+        self.assertEqual(kwargs["json"]["input"],"Cafe in Idaho")
+    def test_no_uncited_malicious_urls(self):
+        from food.openai_restaurant import safe_url
+        for bad in ("javascript:alert(1)", "data:text/html,x", "https://a:b@example.com", "https://example.com/\n"):
+            self.assertIsNone(safe_url(bad))
+
+    def test_missing_logs_do_not_assume_calorie_or_protein_budget(self):
+        from private_web_restaurant import budget,rank,label_fit
+        with patch("private_web_restaurant.ledger.list_food_entries",return_value=[]),patch(
+            "private_web_restaurant.goals.get_latest_weight_goal_calculation",
+            return_value={"calorie_target_low":1800,"calorie_target_high":1950}):
+            context=budget(date(2026,12,24))
+        self.assertIsNone(context["remaining"])
+        self.assertIsNone(context["gap"])
+        self.assertEqual(label_fit({"calories":400,"protein_g":30},context),"Calorie fit unknown")
+        context.update(remaining=500,gap=30)
+        items=[{"name":"Large dish","calories":800,"protein_g":70},{"name":"Small dish","calories":400,"protein_g":35}]
+        self.assertEqual(rank(items,context)[0]["name"],"Small dish")
