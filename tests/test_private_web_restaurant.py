@@ -120,6 +120,109 @@ class RestaurantTests(TestCase):
         for value in (b"620",b"Carbs: 45 g",b"Fat: 25 g",b"Sodium: 1,000 mg",b"Sugar: 0 g",b"Protein: Not published"):
             self.assertIn(value,res.data)
 
+    def _lookup_for_log(self, payload=None):
+        if payload is not None:
+            self.online.return_value=payload
+        form=self.client.get("/restaurant?query=Test+Cafe&meal=dinner")
+        result=self.client.post("/restaurant/online",data=self.form(form,"/restaurant/online")|
+            {"query":"Test Cafe","day":str(self.day),"meal":"dinner"})
+        self.assertEqual(result.status_code,200)
+        return result
+
+    def _review_restaurant(self, result, quantity="0.5", restaurant="Test Cafe"):
+        link=re.search(rb'href="(/restaurant/log/[^"]+)"',result.data)[1].decode()
+        page=self.client.get(link)
+        self.assertEqual(page.status_code,200)
+        review=self.client.post(link,data={"csrf":self.token(page,"csrf"),"action":self.token(page,"action"),
+            "restaurant":restaurant,"quantity":quantity,"day":str(self.day),"meal":"lunch"})
+        self.assertEqual(review.status_code,200)
+        return link,review
+
+    def test_log_online_result_requires_confirm_scaling_and_no_replay(self):
+        result=self._lookup_for_log()
+        link,review=self._review_restaurant(result)
+        self.assertEqual(ledger.get_daily_totals(self.day)["calories"],450)
+        self.assertIn(b"150",review.data)
+        confirm=link+"/confirm"
+        data={"csrf":self.token(review,"csrf"),"action":self.token(review,"action"),"confirmed":"yes"}
+        response=self.client.post(confirm,data=data)
+        self.assertEqual(response.status_code,303)
+        entries=ledger.list_food_entries(entry_date=self.day)
+        entry=next(e for e in entries if e["meal_category"]=="lunch")
+        self.assertEqual(entry["calories"],150)
+        self.assertEqual(entry["protein_g"],17.5)
+        self.assertEqual(entry["quantity"],0.5)
+        self.assertIsNone(entry["fat_g"])
+        self.assertEqual(self.synced,[self.day])
+        self.assertEqual(self.client.post(confirm,data=data).status_code,409)
+        self.assertEqual(len(ledger.list_food_entries(entry_date=self.day)),2)
+        self.online.assert_called_once_with("Test Cafe")
+
+    def test_unknown_calories_no_log_button(self):
+        result=self._lookup_for_log({"items":[{"item_name":"Unknown","calories":None,"protein_g":30,
+            "source_url":"https://example.com/menu","source_title":"Menu"}]})
+        self.assertNotIn(b'href="/restaurant/log/',result.data)
+
+    def test_review_expiry_and_other_session(self):
+        result=self._lookup_for_log()
+        link=re.search(rb'href="(/restaurant/log/[^"]+)"',result.data)[1].decode()
+        other=self.app.test_client()
+        form=other.get("/login")
+        other.post("/login",data={"csrf":self.token(form,"csrf"),"password":"test-password"})
+        self.assertEqual(other.get(link).status_code,409)
+        self.assertEqual(ledger.get_daily_totals(self.day)["calories"],450)
+
+    def test_existing_saved_food_unchanged_when_new_lookup_differs(self):
+        from food.library import get_active_nutrition, find_food
+        first=self._lookup_for_log()
+        link,review=self._review_restaurant(first)
+        self.assertEqual(self.client.post(link+"/confirm",data={"csrf":self.token(review,"csrf"),
+            "action":self.token(review,"action"),"confirmed":"yes"}).status_code,303)
+        old=find_food(canonical_name="Fish plate",serving_description="1 listed menu serving",restaurant="Test Cafe")
+        self.assertEqual(get_active_nutrition(old["food_id"])["calories"],300)
+        second=self._lookup_for_log({"items":[{"item_name":"Fish plate","calories":400,"protein_g":None,
+            "source_url":"https://example.com/new-menu","source_title":"New menu"}]})
+        link,review=self._review_restaurant(second,quantity="1")
+        self.assertEqual(self.client.post(link+"/confirm",data={"csrf":self.token(review,"csrf"),
+            "action":self.token(review,"action"),"confirmed":"yes"}).status_code,303)
+        self.assertEqual(get_active_nutrition(old["food_id"])["calories"],300)
+        records=[e for e in ledger.list_food_entries(entry_date=self.day) if e["meal_category"]=="lunch"]
+        self.assertEqual(sorted(e["calories"] for e in records),[150,400])
+        self.assertIsNone(next(e for e in records if e["calories"]==400)["protein_g"])
+        version_id=next(e for e in records if e["calories"]==400)["nutrition_version_id"]
+        with database.get_connection(database.DATABASE_PATH) as con:
+            version=con.execute("SELECT source_url, verification_status FROM nutrition_versions WHERE nutrition_version_id=?",(version_id,)).fetchone()
+        self.assertEqual(version["source_url"],"https://example.com/new-menu")
+        self.assertEqual(version["verification_status"],"unverified")
+
+    def test_stale_existing_record_and_tampered_confirm(self):
+        first=self._lookup_for_log()
+        link,review=self._review_restaurant(first)
+        self.assertEqual(self.client.post(link+"/confirm",data={"csrf":self.token(review,"csrf"),
+            "action":self.token(review,"action"),"confirmed":"yes","quantity":"99","meal":"breakfast"}).status_code,303)
+        self.assertEqual(ledger.get_daily_totals(self.day)["calories"],600)
+        second=self._lookup_for_log()
+        link,review=self._review_restaurant(second)
+        old=library.find_food(canonical_name="Fish plate",serving_description="1 listed menu serving",restaurant="Test Cafe")
+        library.add_user_nutrition_version(food_id=old["food_id"],calories=500,protein_g=None,
+            carbohydrates_g=None,fat_g=None,fiber_g=None,sugar_g=None,sodium_mg=None)
+        self.assertEqual(self.client.post(link+"/confirm",data={"csrf":self.token(review,"csrf"),
+            "action":self.token(review,"action"),"confirmed":"yes"}).status_code,409)
+        self.assertEqual(ledger.get_daily_totals(self.day)["calories"],600)
+
+    def test_photo_result_logs_only_printed_values(self):
+        page=self.client.get("/restaurant")
+        data=self.form(page,"/restaurant/photo")|{"day":str(self.day),"meal":"dinner"}
+        buf=BytesIO(); Image.new("RGB",(30,30)).save(buf,format="PNG");buf.seek(0)
+        result=self.client.post("/restaurant/photo",data=data|{"photo":(buf,"menu.png")})
+        link,review=self._review_restaurant(result,quantity="1")
+        self.assertEqual(self.client.post(link+"/confirm",data={"csrf":self.token(review,"csrf"),
+            "action":self.token(review,"action"),"confirmed":"yes"}).status_code,303)
+        entry=next(e for e in ledger.list_food_entries(entry_date=self.day) if e["meal_category"]=="lunch")
+        self.assertEqual(entry["calories"],250)
+        self.assertIsNone(entry["protein_g"])
+        self.photo.assert_called_once()
+
 class ProviderTests(TestCase):
     def test_grounded_source_mandatory(self):
         import json

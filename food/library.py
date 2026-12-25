@@ -718,6 +718,7 @@ def add_user_nutrition_version(
     verification_status: str = "verified",
     verification_source: str = "user_entered",
     activate: bool = True,
+    source_url: str | None = None,
 ) -> dict[str, Any]:
     """
     Save a nutrition version; only activate it when requested.
@@ -841,7 +842,7 @@ def add_user_nutrition_version(
             )
             VALUES (
                 ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                ?, ?, NULL, NULL, ?, ?
+                ?, ?, NULL, ?, ?, ?
             )
             """,
             (
@@ -858,6 +859,7 @@ def add_user_nutrition_version(
                 revised_unit,
                 status,
                 source,
+                clean_optional_text(source_url),
                 timestamp,
                 timestamp,
             ),
@@ -875,7 +877,7 @@ def add_user_nutrition_version(
                     verification_status = ?,
                     verification_source = ?,
                     source_item_id = NULL,
-                    source_url = NULL,
+                    source_url = ?,
                     last_verified_at = ?,
                     uses_since_verification = 0,
                     updated_at = ?
@@ -889,6 +891,7 @@ def add_user_nutrition_version(
                     revised_search_key,
                     status,
                     source,
+                    clean_optional_text(source_url),
                     timestamp,
                     timestamp,
                     int(food_id),

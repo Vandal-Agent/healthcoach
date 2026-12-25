@@ -1,0 +1,9 @@
+{% extends "base.html" %}{% block content %}
+<a class="back" href="{{ url_for('home',day=state.day) }}">← Cancel / return to report</a><h1>Confirm restaurant food</h1>
+<section class="card"><h2>{{ state.item.name }}</h2><p>{{ state.restaurant }} · {{ state.quantity }} listed menu serving(s)</p>
+<p>{{ state.day }} · {{ state.meal.title() }}</p><p>{{ state.item.details }}</p>
+<div class="metrics">{% for key,label,unit in [('calories','Calories','kcal'),('protein_g','Protein','g'),('carbohydrates_g','Carbs','g'),('fat_g','Fat','g'),('fiber_g','Fiber','g'),('sugar_g','Sugar','g'),('sodium_mg','Sodium','mg')] %}<div><small>{{ label }}</small><b>{{ fmt(totals[key]) }}{% if totals[key] is not none %} {{ unit }}{% endif %}</b></div>{% endfor %}</div>
+<p class="muted">AI-read nutrition, not independently verified. Missing values remain unknown; only the reviewed portion is logged. Existing saved nutrition and previous entries will not change.</p>
+{% if state.item.source_url %}<p><a href="{{ state.item.source_url }}" rel="noopener noreferrer">{{ state.item.source_title }}</a></p>{% endif %}
+<form action="{{ url_for('restaurant_log_confirm',key=key) }}" method="post"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="action" value="{{ action }}"><input type="hidden" name="confirmed" value="yes"><button class="primary">Confirm Log Food</button></form></section>
+{% endblock %}

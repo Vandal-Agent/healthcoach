@@ -56,7 +56,7 @@ def rank(items,context):
     return sorted(items,key=key)
 
 def register_restaurant_routes(app,*,today,selected_day,meal_value,issue,consume,writable,
-                               online_reader,photo_reader):
+                               online_reader,photo_reader,cache_result):
     busy=BoundedSemaphore(1)
     def selection():
         return selected_day(request.values.get("day")),meal_value(request.values.get("meal","dinner"))
@@ -90,6 +90,7 @@ def register_restaurant_routes(app,*,today,selected_day,meal_value,issue,consume
             results=rank(results,context)
             for item in results:
                 item["fit"]=label_fit(item,context)
+                item["log_id"]=cache_result(item,day,meal,restaurant_name or query,mode)
         return render_template("restaurant.html",day=day,meal=meal,query=query,restaurants=restaurants,
             saved=saved[:40],context=context,results=results,mode=mode,restaurant_name=restaurant_name,
             source_links=source_links or [],

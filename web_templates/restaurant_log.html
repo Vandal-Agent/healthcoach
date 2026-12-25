@@ -1,0 +1,14 @@
+{% extends "base.html" %}{% block content %}
+<a class="back" href="{{ url_for('restaurant',day=state.day,meal=state.meal) }}">← Restaurant Coach</a><h1>Log restaurant food</h1>
+<section class="card"><h2>{{ state.item.name }}</h2><p>{{ state.item.details }}</p>
+<p><strong>{{ fmt(state.item.calories) }} kcal</strong> per listed menu serving · {{ fmt(state.item.protein_g) }}{% if state.item.protein_g is not none %} g protein{% else %} protein{% endif %}</p>
+<p class="muted">AI-read nutrition; check the portion and source. Unknown nutrients remain unrecorded.</p>
+{% if state.item.source_url %}<a href="{{ state.item.source_url }}" rel="noopener noreferrer">{{ state.item.source_title }}</a>{% endif %}</section>
+<form class="card" method="post" action="{{ url_for('restaurant_log',key=key) }}">
+<input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="action" value="{{ action }}">
+<label>Restaurant name<input name="restaurant" value="{{ state.restaurant }}" maxlength="150" required></label>
+<label>Day<select name="day"><option value="{{ current }}"{% if state.day==current|string %} selected{% endif %}>Today</option><option value="{{ yesterday }}"{% if state.day==yesterday|string %} selected{% endif %}>Yesterday</option></select></label>
+<label>Meal<select name="meal">{% for meal in meals %}<option value="{{ meal }}"{% if state.meal==meal %} selected{% endif %}>{{ meal.title() }}</option>{% endfor %}</select></label>
+<label>Number of listed menu servings<input type="number" name="quantity" value="1" min="0.01" max="100" step="any" required></label>
+<p class="muted">For half the listed meal use 0.5. If you substituted sides, don't use a total for a different plate.</p>
+<button class="primary">Review food log</button></form>{% endblock %}

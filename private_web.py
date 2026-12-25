@@ -176,6 +176,7 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
                 failed_logins.clear()
                 active_sessions.pop(session.get("sid"), None)
                 forget_photo(session.get("sid"))
+                forget_restaurant(session.get("sid"))
                 while active_sessions and (len(active_sessions) >= 32 or next(iter(active_sessions.values())) <= now):
                     active_sessions.popitem(last=False)
                 session.clear()
@@ -195,6 +196,7 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
             for token in [t for t,v in tokens.items() if v[0] == sid]:
                 tokens.pop(token)
         forget_photo(sid)
+        forget_restaurant(sid)
         session.clear()
         return redirect(url_for("login"), code=303)
 
@@ -489,10 +491,14 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
             token = issue(binding)
         return render_template("entry.html", day=day, entry=existing, action=token)
 
+    from private_web_restaurant_log import register_restaurant_log_routes
+    cache_restaurant_result, forget_restaurant = register_restaurant_log_routes(app, writable=sync is not None,
+        today=today, selected_day=selected_day, meal_value=meal_value, issue=issue, consume=consume,
+        mutation_lock=mutation_lock, sync_after=sync_after, session_active=photo_session_active)
     from private_web_restaurant import register_restaurant_routes
     register_restaurant_routes(app, today=today, selected_day=selected_day, meal_value=meal_value,
         issue=issue, consume=consume, writable=sync is not None,
-        online_reader=restaurant_search, photo_reader=restaurant_photo)
+        online_reader=restaurant_search, photo_reader=restaurant_photo, cache_result=cache_restaurant_result)
 
     from private_web_reports import register_report_routes
     register_report_routes(app, reader=report_reader, today=today)
