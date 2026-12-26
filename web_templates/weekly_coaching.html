@@ -1,0 +1,22 @@
+<section class="card">
+  <p class="eyebrow">YOUR WEEK</p><h3>Summary</h3>
+  <ul>{% for line in review.summary %}<li>{{ line }}</li>{% endfor %}</ul>
+</section>
+<section class="card">
+  <h3>Goal consistency</h3>
+  <ul>{% for line in review.goals %}<li>{{ line }}</li>{% endfor %}</ul>
+</section>
+<section class="card">
+  <h3>What went well</h3>
+  <ul>{% for line in review.strengths %}<li>{{ line }}</li>{% endfor %}</ul>
+</section>
+<section class="card">
+  <h3>What to review</h3>
+  <ul>{% for line in review.improvements %}<li>{{ line }}</li>{% endfor %}</ul>
+</section>
+<section class="card">
+  <p class="eyebrow">NEXT WEEK</p><h3>Next-week focus</h3>
+  <ol>{% for line in review.actions %}<li>{{ line }}</li>{% endfor %}</ol>
+  <div class="tool-links"><a class="button" href="{{ url_for('history') }}">Review food history</a><a class="button" href="{{ url_for('reports',view='progress') }}">Progress charts</a></div>
+</section>
+<p class="notice">{{ review.note }}</p>

@@ -6,6 +6,7 @@ from pathlib import Path
 from flask import abort, render_template, request
 
 from private_web_progress import progress_charts
+from food.weekly_coaching import build_weekly_review
 from food import goals, ledger
 from food.daily_coaching import (DAILY_PROTEIN_GOAL_G, EARLY_PROTEIN_MEALS,
                                  calorie_range, goal_target, number, nutrient_summary)
@@ -29,7 +30,7 @@ HEART_METRICS = (
     ("sleep_hours", "Sleep", "", "average_sleep", "sleep_entries"),
     ("weight", "Weight", "lb", "average_weight", "weight_entries"),
 )
-VIEWS = {"weekly": (7,), "averages": (7, 30), "weight": (30,), "heart": (7, 14, 30), "goals": (30,), "progress": (7, 30, 90)}
+VIEWS = {"weekly": (7,), "coaching": (7,), "averages": (7, 30), "weight": (30,), "heart": (7, 14, 30), "goals": (30,), "progress": (7, 30, 90)}
 
 
 def make_reports_reader(bot):
@@ -69,7 +70,7 @@ def make_reports_reader(bot):
         except Exception:
             # Food Ledger reports remain available if Sheets cannot be read.
             pass
-        if view in {"weekly","goals"}:
+        if view in {"weekly","goals","coaching"}:
             try:
                 result["activity_goals"] = bot.get_active_goals() or []
             except Exception:
@@ -288,6 +289,28 @@ def goal_details(records,active_goals):
     return detail
 
 
+def weekly_coaching_review(data, end):
+    """Shared web/Telegram review; reads the same seven completed dates."""
+    threshold = number(data.get("review_threshold")) or DEFAULT_REVIEW_THRESHOLD
+    try:
+        food_by_date = read_food_days(end-timedelta(days=6), end)
+    except Exception:
+        food_by_date = None
+    records = completed_records(data.get("completed") or {}, end, 7, food_by_date, threshold)
+    try:
+        calculation = goals.get_latest_weight_goal_calculation()
+    except Exception:
+        calculation = None
+    review = build_weekly_review(
+        records, active_goals=data.get("activity_goals") or [],
+        calculation=calculation, food_available=food_by_date is not None,
+    )
+    review["note"] += f" Food logs below {threshold:,.0f} calories or with unknown calories are excluded from calorie scoring; unknown protein also excludes protein scoring."
+    if not data.get("sheet_available"):
+        review["summary"].insert(0, "Health Tracker is unavailable; health readings were not assumed.")
+    return review
+
+
 def register_report_routes(app, *, reader, today):
     """Register a read-only route; the host's session and no-store protections apply."""
     @app.get("/reports")
@@ -316,7 +339,9 @@ def register_report_routes(app, *, reader, today):
         context={"view":view,"days":days,"start":start,"end":end,
                  "sheet_available":bool(data.get("sheet_available")),
                  "review_threshold":threshold,"format_metric":format_metric}
-        if view=="heart":
+        if view=="coaching":
+            context.update(review=weekly_coaching_review(data,end))
+        elif view=="heart":
             cards,bp=heart_cards(data.get("heart") or {},days)
             context.update(cards=cards,bp=bp)
         else:

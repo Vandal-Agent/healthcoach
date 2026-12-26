@@ -296,3 +296,27 @@ class WebReportTests(TestCase):
         self.assertIn(b'data-weight-trend-day="2026-12-21"',response.data)
         self.assertNotIn(b'data-weight-trend-day="2026-12-22"',response.data)
         self.assertIn(b'7-day mean 244.5 lb',response.data)
+
+    def test_weekly_coaching_view_consistent_coverage(self):
+        self.login()
+        with patch.object(goals,"get_latest_weight_goal_calculation",
+                          return_value={"calorie_target_low":1800,"calorie_target_high":1950}):
+            response=self.client.get("/reports?view=coaching")
+        self.assertEqual(response.status_code,200)
+        self.sheet.assert_called_once_with(reference_date=date(2026,12,23),days_back=6)
+        self.assertIn(b"Weekly coaching review",response.data)
+        self.assertIn(b"Calories: 1 of 2 eligible days",response.data)
+        self.assertIn(b"Protein: 1 of 1 eligible days",response.data)
+        self.assertIn(b"3 of 7 days have food logged",response.data)
+        self.assertIn(b"6h 30m",response.data)
+        self.assertIn(b"Next-week focus",response.data)
+        self.assertNotIn(b"99,999",response.data)
+
+    def test_weekly_coaching_preserves_ledger_when_health_source_fails(self):
+        self.login()
+        self.sheet.side_effect=RuntimeError("unavailable")
+        response=self.client.get("/reports?view=coaching")
+        self.assertEqual(response.status_code,200)
+        self.assertIn(b"Health Tracker is unavailable",response.data)
+        self.assertIn(b"Protein: 1 of 1 eligible days",response.data)
+        self.assertIn(b"Weight: not recorded",response.data)

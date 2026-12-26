@@ -3113,28 +3113,24 @@ def send_sleep_reminder_if_missing():
 
 
 def send_weekly_report(chat_id=None, *, remove_keyboard=False):
+    """Use the same completed-day review as the web app, with one message."""
+    import sys
+    from food.weekly_coaching import format_weekly_review
+    from private_web_reports import make_reports_reader, weekly_coaching_review
+
     now = datetime.now(PACIFIC_TZ).date()
-
-    initialize_goals_if_needed(now)
-    increment_goal_weeks_if_due(now)
-
-    week_rows = build_last_week_rows(now)
-    base_report = build_weekly_health_report(
-        week_rows,
-        title="Weekly health report (previous Sunday through Saturday)",
+    end = now - timedelta(days=1)
+    start = end - timedelta(days=6)
+    data = make_reports_reader(sys.modules[__name__])(now, "coaching", 7)
+    review = weekly_coaching_review(data, end)
+    full_message = format_weekly_review(review)
+    full_message = full_message.replace(
+        "Weekly coaching review",
+        f"Weekly coaching review ({start.strftime('%b %d, %Y')} – {end.strftime('%b %d, %Y')})",
+        1,
     )
-    goal_lines = evaluate_goals_for_week(week_rows, now)
-
-    full_message = (
-        f"{base_report}\n\n"
-        "Goal results\n"
-        + "\n".join(f"- {line}" for line in goal_lines)
-    )
-
     return send_telegram_msg(
-        full_message,
-        chat_id=chat_id,
-        remove_keyboard=remove_keyboard,
+        full_message, chat_id=chat_id, remove_keyboard=remove_keyboard,
     )
 
 
