@@ -1,0 +1,5 @@
+# Pasted ingredient recipe importer
+
+Saved Recipes adds Import recipe. The user pastes one ingredient per line (no URL fetching or AI). The app suggests only unique exact normalized saved-food names or aliases, with explicit measured quantity and a convertible saved serving. Every original line is visible; a line without an exact match or usable conversion is reviewed manually. The user must choose a complete trusted saved ingredient and valid amount, or explicitly omit the line. Omitted nutrition is excluded. No external lookup, density guesses, automatic Food Library creation or food-log writes.
+
+Confirmed mappings prefill the existing recipe editor; name, serving yield, lunch/dinner default, summary, preparation steps and ingredients remain editable. The existing nutrition review and confirmation preserve ingredient versions, reject stale/replayed actions and protect historical entries. The import preview uses bounded text and line counts, parent authentication/CSRF, one-use tokens bound to the pasted lines and current ingredient choices, and the shared mutation lock. No schema/dependency change.

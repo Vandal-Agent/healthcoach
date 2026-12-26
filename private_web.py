@@ -219,6 +219,8 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
             known = any(number(e.get(key)) is not None for e in rows)
             return {"value": amount if known else None, "partial": incomplete, "logged": bool(rows)}
 
+        from private_web_meal_targets import dashboard_meal_targets
+        meal_progress, meal_targets_available = dashboard_meal_targets(entries)
         calories = totals(entries, "calories")
         protein = totals(entries, "protein_g")
         groups = []
@@ -240,6 +242,7 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
         return render_template("home.html", day=day, current=today(), previous=today()-timedelta(days=1),
             calories=calories, protein=protein, groups=groups, readings=readings, steps=steps, weight=weight,
             low=low, high=high, protein_goal=DAILY_PROTEIN_GOAL_G,
+            meal_progress=meal_progress, meal_targets_available=meal_targets_available,
             sync_text=sync_status() if sync_status else None,
             diary_review=diary_review_state(day,today(),entries,sync is not None,issue))
 
@@ -549,6 +552,10 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
         selected_day=selected_day, meal_value=meal_value, issue=issue, consume=consume,
         mutation_lock=mutation_lock, sync_after=sync_after,
         candidate_reader=online_food_candidates, detail_reader=online_food_detail)
+
+    from private_web_meal_targets import register_meal_target_routes
+    register_meal_target_routes(app, issue=issue, consume=consume,
+        mutation_lock=mutation_lock, writable=sync is not None)
 
     from private_web_saved_meals import register_saved_meal_routes
     register_saved_meal_routes(app, selected_day=selected_day, meal_value=meal_value,

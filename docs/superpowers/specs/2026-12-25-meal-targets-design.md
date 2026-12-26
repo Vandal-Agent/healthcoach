@@ -1,0 +1,5 @@
+# Optional meal targets
+
+Set independent calorie and/or protein reference targets for breakfast, lunch, dinner, and snack (blank means no target). The daily saved calorie range and 130g protein goal do not change. A snack target aggregates before breakfast, school snack, afternoon snack and dessert; those diary categories remain distinct, and the combined target is displayed only on the Snack card. Each configured target shows actual known logged snapshot totals, with missing food/nutrients distinguished from true zero; no progress bar for partial values, no implication all food was logged. Historical dates show current reference targets, not historic prescriptions.
+
+Settings require authentication, CSRF, a current one-use action, a shared mutation lock and atomic save; blank values clear targets. A lazy additive table in the existing Food DB is created only when explicitly saving a configured target. Read-only dashboard and settings never create storage or mutate targets. No API calls, daily goal adjustments, or food diary updates.

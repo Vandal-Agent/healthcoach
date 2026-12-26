@@ -1,0 +1,23 @@
+{% extends "base.html" %}{% block content %}
+<a class="back" href="{{ url_for('recipes_list') }}">← Saved recipes</a>
+<h1>Import recipe ingredients</h1>
+{% if stage=='paste' %}
+<p>Paste one ingredient per line. Use measured amounts such as 200 g chicken, 1/2 cup milk or 2 servings of a saved food. HealthCoach searches your saved foods only. It will not fetch a website, create new foods, or save anything yet.</p>
+<form class="card" method="post" action="{{ url_for('recipe_import_paste') }}">
+<input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="action" value="{{ action }}">
+<label>Ingredients<textarea name="ingredients" rows="12" maxlength="5000" required placeholder="100 g chicken&#10;1/2 cup rice&#10;Salt to taste"></textarea></label>
+<p class="muted">Up to 30 ingredients (5,000 characters). You will review every line next.</p>
+<button class="primary">Match saved ingredients</button></form>
+{% else %}
+<p>Review every original line, including suggested matches. Choose a saved ingredient and confirm its quantity, or deliberately omit a line. Unresolved ingredients must be completed in Food Library before they can be included. Omitting an ingredient excludes its nutrition.</p>
+{% if error %}<p class="notice warning" role="alert">{{ error }}</p>{% endif %}
+<form method="post" action="{{ url_for('recipe_import_resolve') }}">
+<input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="action" value="{{ action }}"><textarea hidden name="ingredients">{{ text }}</textarea>
+{% for item in rows %}<section class="card"><h2>Line {{ loop.index }}</h2><p>{{ item.line }}</p>
+{% if item.reason %}<p class="notice warning">{{ item.reason }}</p>{% elif item.omitted %}<p>Omitted from nutrition.</p>{% elif item.selected_by_user %}<p>Selected ingredient and amount retained.</p>{% else %}<p>Exact saved name or alias matched. Check the label and amount.</p>{% endif %}
+<label>Saved ingredient<select name="ingredient_id" required><option value="">Choose saved ingredient</option>{% for id,food in choices.items() %}<option value="{{ id }}" {% if id==item.food_id %}selected{% endif %}>{{ food.canonical_name }}{% if food.brand %} · {{ food.brand }}{% endif %} ({{ food.serving_description }})</option>{% endfor %}<option value="omit"{% if item.omitted %} selected{% endif %}>Omit this line (exclude its nutrition)</option></select></label>
+<label>Amount<input name="amount" value="{{ item.amount }}" maxlength="100" placeholder="e.g. 100 g or 1 serving"></label></section>{% endfor %}
+<button class="primary">Continue to recipe editor</button></form>
+<a class="button" href="{{ url_for('recipe_import_paste') }}">Restart import</a>
+{% endif %}
+{% endblock %}

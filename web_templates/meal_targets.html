@@ -1,0 +1,24 @@
+{% extends "base.html" %}{% block content %}
+<a class="back" href="{{ url_for('home') }}">← Daily dashboard</a>
+<h1>Meal targets</h1><p>Set optional calories and protein targets for the meals you want to plan. Leave either field blank for no target. Your existing daily goals stay unchanged.</p>
+<section class="card">
+<h2>Daily goals &amp; configured meal totals</h2>
+<p>Daily calorie range: {% if low is not none %}<b>{{ fmt(low) }}–{{ fmt(high) }} kcal</b>{% else %}Not recorded{% endif %}</p>
+<p>Configured meal calories: {% if sums.calories.total is not none %}<b>{{ fmt(sums.calories.total) }} kcal</b> · {{ sums.calories.count }} of 4 categories{% else %}Not set{% endif %}</p>
+{% if low is not none and sums.calories.total is not none and (sums.calories.total < low or sums.calories.total > high) %}<p class="muted">The configured calorie targets add up to a different amount than your daily range. That's fine; not every meal needs a target.</p>{% endif %}
+<p>Daily protein goal: <b>{{ protein_goal }} g</b></p>
+<p>Configured meal protein: {% if sums.protein.total is not none %}<b>{{ fmt(sums.protein.total) }} g</b> · {{ sums.protein.count }} of 4 categories{% else %}Not set{% endif %}</p>
+{% if sums.protein.total is not none and sums.protein.total != protein_goal %}<p class="muted">Configured meal protein differs from the daily goal. Your daily goal remains {{ protein_goal }} g.</p>{% endif %}
+</section>
+<form method="post">
+<input type="hidden" name="csrf" value="{{ csrf() }}">
+{% if writable %}<input type="hidden" name="action" value="{{ action }}">{% endif %}
+{% for category,values in targets.items() %}
+<section class="card"><h2>{{ category.title() }}</h2>
+{% if category=='snack' %}<p>Combined target for Before breakfast, School snack, Afternoon snack and Dessert.</p>{% endif %}
+<label>Calories (kcal)<input type="number" name="{{ category }}_calories" min="0.01" max="10000" step="any" value="{{ input_value(values.calories) }}" placeholder="No target" {% if not writable %}disabled{% endif %}></label>
+<label>Protein (g)<input type="number" name="{{ category }}_protein" min="0.01" max="1000" step="any" value="{{ input_value(values.protein) }}" placeholder="No target" {% if not writable %}disabled{% endif %}></label>
+</section>{% endfor %}
+{% if writable %}<button class="primary" type="submit">Save targets</button>{% else %}<p>Settings are read-only.</p>{% endif %}
+</form>
+{% endblock %}

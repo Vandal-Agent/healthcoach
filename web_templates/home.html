@@ -35,8 +35,21 @@
 {% if photo_enabled %}<a class="button photo-shortcut" href="{{ url_for('photo_upload',day=day) }}">Log from photo</a>{% endif %}
 </section>{% endif %}
 <div class="row heading"><h2>Meals logged</h2><span class="muted">{{ groups|map(attribute=1)|map('length')|sum }} entries</span></div>
+<p><a class="quiet" href="{{ url_for('meal_targets_settings') }}">Meal targets</a>{% if not meal_targets_available %} · Meal target settings unavailable{% endif %}</p>
 {% if not writable %}<p class="notice">Viewing only; food logging not enabled.</p>{% endif %}
 {% for meal,entries,meal_total in groups %}{% if entries or meal in ['breakfast','lunch','dinner','afternoon snack'] %}<section class="card meal dashboard-meal"><div class="row"><div><h3>{{ "Snack" if meal=="afternoon snack" else meal.title() }}</h3><p class="muted">{% if meal_total.value is not none %}{{ fmt(meal_total.value) }} kcal{% if meal_total.partial %} known{% endif %}{% elif entries %}Calories unavailable{% else %}Nothing logged yet{% endif %}</p></div>{% if writable %}<div class="meal-actions"><a class="quiet" href="{{ url_for('batch_add',day=day,meal=meal) }}">+ Log food</a>{% if entries %}<a class="quiet" href="{{ url_for('saved_meal_create',day=day,meal=meal,from_meal=1) }}">Save as meal</a>{% endif %}</div>{% endif %}</div>
+{% set target_category='snack' if meal=='afternoon snack' else meal %}
+{% if target_category in meal_progress %}
+<div class="food" data-meal-target="{{ target_category }}">
+  <p class="muted">{{ 'Combined snack targets (all snack categories)' if target_category=='snack' else ('Current meal targets' if day==current else 'Current reference targets') }}</p>
+  {% for key,metric in meal_progress[target_category].items() %}
+  <p><b>{{ 'Calories' if key=='calories' else 'Protein' }}:</b>
+  {% if metric.value is not none %}{{ fmt(metric.value) }} / {{ fmt(metric.target) }} {{ 'kcal' if key=='calories' else 'g' }}{% if metric.partial %} <small class="metric-warning">Known values only</small>{% endif %}
+  {% else %}{{ 'Nutrition unavailable' if metric.logged else 'No food logged' }} · Target {{ fmt(metric.target) }} {{ 'kcal' if key=='calories' else 'g' }}{% endif %}</p>
+  {% if metric.value is not none and not metric.partial %}<progress value="{{ [metric.value,metric.target]|min }}" max="{{ metric.target }}" aria-label="{{ target_category.title() }} {{ key }} logged progress"></progress>{% endif %}
+  {% endfor %}
+</div>
+{% endif %}
 {% for e in entries %}<div class="food row"><div><b>{{ e.canonical_name }}</b><small>{% if e.is_quick_calorie %}Estimated calories · {% endif %}{{ fmt(e.quantity) }} serving(s) · {% if e.calories is not none %}{{ fmt(e.calories) }} kcal{% else %}Calories unavailable{% endif %}</small></div>{% if writable %}<a class="quiet" href="{{ url_for('entry',entry_id=e.food_entry_id,day=day) }}">Edit</a>{% endif %}</div>{% endfor %}</section>{% endif %}{% endfor %}
 {% if diary_review %}
 <section class="card"><h3>Food log review</h3>{% if diary_review.confirmed %}<p>Reviewed: you confirmed nothing is missing. Later food changes reopen the review.</p>{% else %}<p>This past day may have missing food. If the food list above is complete, you can optionally confirm it for reports. This does not fill in unknown nutrition values.</p>

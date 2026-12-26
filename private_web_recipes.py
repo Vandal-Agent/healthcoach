@@ -6,7 +6,7 @@ from math import isfinite
 
 from flask import abort, flash, redirect, render_template, request, url_for
 
-from food import finder, ledger, library, recipes
+from food import finder, ledger, library, recipes, recipe_import
 
 NUTRIENTS = (
     ("Calories", "calories", "kcal"), ("Protein", "protein_g", "g"),
@@ -193,6 +193,83 @@ def register_recipe_routes(app, *, writable, today, selected_day, meal_value, is
             confirm_binding=("recipe-confirm",recipe_id,recipe_stamp,stamp(draft))
             token=issue(confirm_binding)
         return render_template("recipe_review.html",recipe=recipe,draft=draft,action=token,nutrients=NUTRIENTS)
+
+    @app.route("/recipes/import",methods=["GET","POST"])
+    def recipe_import_paste():
+        check_writable()
+        if request.method=="GET":
+            return render_template("recipe_import.html",stage="paste",action=issue(("recipe-import-paste",)))
+        text=request.form.get("ingredients","")
+        try:
+            text="\n".join(recipe_import.lines(text))
+        except ValueError as exc:
+            abort(400,str(exc))
+        consume(("recipe-import-paste",))
+        with mutation_lock:
+            choices=ingredient_choices()
+            rows=recipe_import.suggest(text,choices,finder.list_food_locations())
+            binding=("recipe-import-resolve",stamp(text),choices_stamp(choices))
+            action=issue(binding)
+        return render_template("recipe_import.html",stage="resolve",text=text,rows=rows,
+                               choices=choices,action=action)
+
+    @app.post("/recipes/import/resolve")
+    def recipe_import_resolve():
+        check_writable()
+        text=request.form.get("ingredients","")
+        try:
+            lines=recipe_import.lines(text)
+            text="\n".join(lines)
+        except ValueError as exc:
+            abort(400,str(exc))
+        ids=request.form.getlist("ingredient_id")
+        amounts=request.form.getlist("amount")
+        if len(ids)!=len(lines) or len(amounts)!=len(lines):
+            abort(400,"Resolve or explicitly omit every imported ingredient line.")
+        with mutation_lock:
+            choices=ingredient_choices()
+            resolve_binding=("recipe-import-resolve",stamp(text),choices_stamp(choices))
+            consume(resolve_binding)
+            rows=[]
+            review_rows=[]
+            invalid=False
+            for line,raw_id,amount in zip(lines,ids,amounts):
+                review_row={"line":line,"food_id":None,"amount":amount[:100],
+                            "reason":None,"selected_by_user":True,"omitted":raw_id=="omit"}
+                review_rows.append(review_row)
+                if raw_id=="omit":
+                    continue
+                try:
+                    food_id=int(raw_id)
+                    food=choices[food_id]
+                    review_row["food_id"]=food_id
+                except (ValueError,TypeError,KeyError,OverflowError):
+                    review_row["reason"]="Choose an available saved food, or explicitly omit this line."
+                    invalid=True
+                    continue
+                try:
+                    amount=amount.strip()
+                    if not amount or len(amount)>100:
+                        raise ValueError
+                    amount=recipe_import.amount_for_food(amount,food)
+                    prepared=recipes.prepare_recipe_ingredient(food_id=food_id,
+                        nutrition_version_id=food["nutrition_version_id"],amount_description=amount)
+                    finite_positive(prepared["serving_multiplier"],1000)
+                except (ValueError,TypeError,KeyError,OverflowError):
+                    review_row["reason"]="Check the amount: use a positive measured quantity that converts to this saved serving."
+                    invalid=True
+                    continue
+                rows.append({"food_id":food_id,"amount":amount,"name":food["canonical_name"],
+                             "version_changed":False,"original_line":line})
+            if invalid or not rows:
+                error=("Correct the marked ingredient lines, then continue." if invalid else
+                       "Include at least one imported ingredient.")
+                return render_template("recipe_import.html",stage="resolve",text=text,
+                    rows=review_rows,choices=choices,action=issue(resolve_binding),error=error),400
+            binding=("recipe-form",None,stamp((None,[])),choices_stamp(choices))
+            action=issue(binding)
+        return render_template("recipe_editor.html",recipe=None,choices=choices,rows=rows,
+            max_ingredients=MAX_INGREDIENTS,action=action,imported=True)
 
     @app.route("/recipes/new",methods=["GET","POST"])
     def recipe_create():
