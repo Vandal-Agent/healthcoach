@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% block content %}
 <a class="back" href="{{ url_for('batch_add',day=day,meal=meal) }}">← Start over</a>
 <h1>Review {{ 'Snack' if meal=='afternoon snack' else meal.title() }}</h1>
-<p>{{ day.strftime('%A, %B %d') }} · Nothing logged yet.</p>
+<p>{{ day.strftime('%A, %B %d, %Y') }} · Nothing logged yet.</p>
 <form method="post" class="card"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="action" value="{{ action }}"><input type="hidden" name="day" value="{{ day }}"><input type="hidden" name="meal" value="{{ meal }}">
 {% for f,q in rows %}
 <input type="hidden" name="item" value="{{ f.food_id }}:{{ f.active_nutrition_version_id }}"><input type="hidden" name="qty_{{ f.food_id }}" value="{{ q }}">

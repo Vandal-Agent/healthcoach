@@ -2,7 +2,7 @@
 <a class="back" href="{{ url_for('add',day=day,meal=meal) }}">← Back to log food</a><h1>Type what I ate</h1><p>Enter one food or a simple sentence. Only your saved foods and Pantry records are searched. No food is logged without confirmation.</p>
 <form method="post" class="card">
 <input type="hidden" name="csrf" value="{{ csrf() }}">
-<label>Day<select name="day"><option value="{{ current }}" {% if day==current %}selected{% endif %}>Today · {{ current }}</option><option value="{{ yesterday }}" {% if day==yesterday %}selected{% endif %}>Yesterday · {{ yesterday }}</option></select></label>
+<label>Day<input type="date" name="day" min="1900-01-01" max="{{ current }}" value="{{ day }}" required></label>
 <label>Meal<select name="meal">{% for m in meals %}<option value="{{ m }}" {% if m==meal %}selected{% endif %}>{{ 'Snack' if m=='afternoon snack' else m.title() }}</option>{% endfor %}</select></label>
 <label>What did you eat?<input name="query" maxlength="150" value="{{ query }}" placeholder="I ate 1 serving of turkey sandwich" required></label><button class="primary">Find saved food</button>
 </form>

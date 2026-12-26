@@ -1,0 +1,23 @@
+{% extends "base.html" %}{% block content %}
+<a class="back" href="{{ url_for('home',day=day) }}">← Daily report</a>
+<div class="heading"><div><p class="eyebrow">FOOD LEDGER</p><h1>Nutrition breakdown</h1><p>{{ day.strftime('%A, %B %d, %Y') }}</p></div></div>
+{% if not entries_count %}<p class="notice">No food entries were logged on this day.</p>{% endif %}
+<p class="muted">Recorded nutrition only, not a measure of unlogged food. Each total uses the nutrition snapshot stored when the food was logged.</p>
+{% if warnings.estimated_amount or warnings.estimated_nutrition or warnings.unverified %}
+<div class="notice warning">{% if warnings.estimated_amount %}Estimated amounts are included. {% endif %}{% if warnings.estimated_nutrition %}Estimated nutrition is included. {% endif %}{% if warnings.unverified %}Some nutrition is unverified or its verification is unavailable.{% endif %}</div>
+{% endif %}
+<h2>Daily totals</h2>
+{% for card in cards %}
+<section class="card" data-nutrient="{{ card.key }}">
+<div class="row"><div><h3>{{ card.label }}</h3><p>{{ display_value(card.value) }}{% if card.value is not none %} {{ card.unit }}{% endif %}</p><small>{{ card.count }} of {{ card.total }} logged entries have this nutrient{% if card.partial %} · Partial total{% endif %}</small></div>
+{% if card.value is not none and card.value>0 %}<a class="quiet" href="{{ url_for('nutrition',day=day,nutrient=card.key) }}#nutrient-contributors">Top foods</a>{% endif %}</div>
+</section>
+{% endfor %}
+<h2 id="nutrient-contributors">Top contributors: {{ selected[1] }}</h2>
+<p class="muted">Up to 10 foods ranked by their known contribution. Different saved nutrition versions are kept separate.</p>
+<form class="card" method="get"><input type="hidden" name="day" value="{{ day }}"><label>Nutrient<select name="nutrient">{% for card in cards %}<option value="{{ card.key }}" {% if card.key==selected[0] %}selected{% endif %}>{{ card.label }}</option>{% endfor %}</select></label><button class="primary">View contributors</button></form>
+{% for food in foods %}
+<section class="card"><div class="row"><div><h3>{{ food.name }}{% if food.brand %} · {{ food.brand }}{% endif %}{% if food.restaurant %} · {{ food.restaurant }}{% endif %}</h3><p>{{ display_value(food.quantity) }} saved serving(s) · {{ food.count }} of {{ food.total }} entries recorded{% if food.partial %} · Partial{% endif %}</p><small>{% if food.version is not none %}Version {{ food.version }} · {{ display_value(food.serving_amount) }} {{ food.serving_unit }} per saved serving{% else %}Saved serving metadata unavailable{% endif %}</small>
+{% if food.estimated_amount %}<small>Estimated amount</small>{% endif %}{% if food.verification=='estimated' %}<small>Estimated nutrition</small>{% elif food.verification!='verified' %}<small>Unverified or unknown nutrition source</small>{% endif %}</div><strong>{{ display_value(food.value) }} {{ selected[2] }}</strong></div></section>
+{% else %}<p class="muted">No positive known contributions for this nutrient.</p>{% endfor %}
+{% endblock %}

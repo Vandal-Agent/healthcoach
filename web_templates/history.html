@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block content %}
+<a class="back" href="{{ url_for('home') }}">← Today's dashboard</a>
+<h1>Food history</h1><p>Open a date to view or correct its food log.</p>
+<section class="card">
+<div class="row heading">
+{% if previous %}<a class="quiet" href="{{ url_for('history',month=previous.strftime('%Y-%m')) }}" aria-label="Previous month">←</a>{% else %}<span></span>{% endif %}
+<h2>{{ first.strftime('%B %Y') }}</h2>
+{% if next_month %}<a class="quiet" href="{{ url_for('history',month=next_month.strftime('%Y-%m')) }}" aria-label="Next month">→</a>{% else %}<span></span>{% endif %}
+</div>
+<form method="get"><label for="month">Jump to month</label><div class="row"><input type="month" id="month" name="month" value="{{ first.strftime('%Y-%m') }}" min="1900-01" max="{{ current.strftime('%Y-%m') }}" required><button class="primary">Open</button></div></form>
+<div class="food-calendar" aria-label="Food history calendar">
+{% for label in ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'] %}<span class="calendar-weekday">{{ label }}</span>{% endfor %}
+{% for week in weeks %}{% for date in week %}
+{% if date is none %}<span class="calendar-blank"></span>
+{% elif date>current %}<span class="calendar-future">{{ date.day }}</span>
+{% else %}<a class="calendar-day{% if date==current %} calendar-today{% endif %}{% if marks is not none and date.isoformat() in marks %} calendar-logged{% endif %}" href="{{ url_for('home',day=date) }}" data-date="{{ date }}" data-logged="{{ 'unknown' if marks is none else ('true' if date.isoformat() in marks else 'false') }}" aria-label="{{ date }}{% if marks is not none and date.isoformat() in marks %}, food logged{% endif %}">{{ date.day }}{% if marks is not none and date.isoformat() in marks %}<span class="calendar-dot" aria-hidden="true"></span>{% endif %}</a>{% endif %}
+{% endfor %}{% endfor %}
+</div>
+{% if marks is none %}<p class="muted">Food log markers unavailable. You can still select a date.</p>{% else %}<p class="muted">A green dot means one or more food entries exist. No dot does not mean zero calories.</p>{% endif %}
+</section>
+<form class="card" method="get" action="{{ url_for('home') }}"><label for="date">Jump to a specific day</label><div class="row"><input id="date" type="date" name="day" min="{{ minimum }}" max="{{ current }}" value="{{ current }}" required><button class="primary">Open day</button></div></form>
+{% endblock %}

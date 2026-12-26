@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% block content %}
 <a class="back" href="{{ url_for('home',day=day) }}">← Back to report</a>
-<h1>Restaurant Coach</h1><p>{{ day.strftime('%A, %B %d') }} · {{ meal.title() }}</p>
+<h1>Restaurant Coach</h1><p>{{ day.strftime('%A, %B %d, %Y') }} · {{ meal.title() }}</p>
 <div class="tool-links" aria-label="Choose meal">{% for option in meals %}<a class="button" href="{{ url_for('restaurant',day=day,meal=option,query=query) }}"{% if option==meal %} aria-current="page"{% endif %}>{{ option.title() }}{% if option==meal %} ✓{% endif %}</a>{% endfor %}</div>
 <section class="card">
 <h2>Your logged progress</h2><p>{{ fmt(context.calories) }} kcal · {{ fmt(context.protein) }} g protein</p>

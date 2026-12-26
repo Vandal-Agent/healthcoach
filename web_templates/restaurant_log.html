@@ -7,7 +7,7 @@
 <form class="card" method="post" action="{{ url_for('restaurant_log',key=key) }}">
 <input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="action" value="{{ action }}">
 <label>Restaurant name<input name="restaurant" value="{{ state.restaurant }}" maxlength="150" required></label>
-<label>Day<select name="day"><option value="{{ current }}"{% if state.day==current|string %} selected{% endif %}>Today</option><option value="{{ yesterday }}"{% if state.day==yesterday|string %} selected{% endif %}>Yesterday</option></select></label>
+<label>Day<input type="date" name="day" min="1900-01-01" max="{{ current }}" value="{{ state.day }}" required></label>
 <label>Meal<select name="meal">{% for meal in meals %}<option value="{{ meal }}"{% if state.meal==meal %} selected{% endif %}>{{ meal.title() }}</option>{% endfor %}</select></label>
 <label>Number of listed menu servings<input type="number" name="quantity" value="1" min="0.01" max="100" step="any" required></label>
 <p class="muted">For half the listed meal use 0.5. If you substituted sides, don't use a total for a different plate.</p>

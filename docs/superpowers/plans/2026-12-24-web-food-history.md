@@ -1,0 +1,3 @@
+- Test authenticated month calendar and day links, invalid/future dates, historical dashboard and exact-date batch/edit/delete, type/repeat boundaries, photo/restaurant/recipe date fields and confirmation.
+- Register dedicated history route, broaden shared selected-day validation to strict supported ISO date, and keep date context throughout current web workflows.
+- Check existing date-rejection regression expectation now rejects future rather than valid historical date; verify full web tests.

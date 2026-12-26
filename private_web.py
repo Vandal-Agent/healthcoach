@@ -47,12 +47,12 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
     failed_logins = []
     login_lock = RLock()
 
+    from private_web_history import parse_history_day, register_history_routes
+    register_history_routes(app, today=today)
+
     def selected_day(value=None):
         current = today()
-        value = value or current.isoformat()
-        if value not in (current.isoformat(), (current-timedelta(days=1)).isoformat()):
-            abort(400, "Choose today or yesterday. Refresh if the date changed.")
-        return datetime.strptime(value, "%Y-%m-%d").date()
+        return parse_history_day(current.isoformat() if value is None else value, current)
 
     def csrf():
         if "csrf" not in session:
@@ -321,6 +321,10 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
 
     @app.route("/add", methods=["GET", "POST"])
     def add():
+        if request.method == "POST" and request.form.get("action") and not request.form.get("day"):
+            abort(400, "Choose the date to log.")
+        if request.args.get("day") and request.form.get("day") and request.args["day"] != request.form["day"]:
+            abort(400, "The logged date differs from the selected date.")
         day = selected_day(request.values.get("day"))
         meal = meal_value(request.values.get("meal", "breakfast"))
         if sync is None:
@@ -516,6 +520,9 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
     register_restaurant_routes(app, today=today, selected_day=selected_day, meal_value=meal_value,
         issue=issue, consume=consume, writable=sync is not None,
         online_reader=restaurant_search, photo_reader=restaurant_photo, cache_result=cache_restaurant_result)
+
+    from private_web_nutrition import register_nutrition_routes
+    register_nutrition_routes(app, selected_day=selected_day)
 
     from private_web_reports import register_report_routes
     register_report_routes(app, reader=report_reader, today=today)

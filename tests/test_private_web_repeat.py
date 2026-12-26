@@ -94,7 +94,7 @@ class WebRepeatTests(TestCase):
         ledger.add_food_entry(entry_date=DAY,meal_category="afternoon snack",food_id=self.snack,quantity=1,logging_source="manual")
         self.assertEqual(self.confirm_copy(review,data).status_code,409)
         self.assertEqual(len(ledger.list_food_entries(entry_date=DAY)),1)
-    def test_prior_source_for_yesterday_and_midnight_guard(self):
+    def test_prior_source_for_yesterday_and_midnight_preserves_explicit_date(self):
         self.login()
         review,data=self.preview_copy("breakfast",target=YESTERDAY,source=BEFORE)
         self.assertEqual(review.status_code,200)
@@ -103,8 +103,12 @@ class WebRepeatTests(TestCase):
         self.assertEqual(self.client.get("/repeat",query_string={"day":str(DAY),"source":str(DAY)}).status_code,400)
         review,data=self.preview_copy("lunch",target=DAY,source=YESTERDAY)
         self.current=date(2026,12,26)
-        self.assertEqual(self.confirm_copy(review,data).status_code,400)
-        self.assertEqual(ledger.list_food_entries(entry_date=DAY),[])
+        # Historical dates are now supported. A previously reviewed exact
+        # calendar date must stay that date, never shift to today.
+        self.assertEqual(self.confirm_copy(review,data).status_code,303)
+        self.assertEqual(ledger.get_daily_totals(DAY)["calories"],600)
+        self.assertEqual(ledger.list_food_entries(entry_date=self.current),[])
+        self.assertEqual(self.synced,[YESTERDAY,DAY])
     def test_typed_natural_known_food_and_exact_log_confirmation(self):
         self.login()
         page=self.typed("For lunch I ate 2 servings of turkey sandwich.")

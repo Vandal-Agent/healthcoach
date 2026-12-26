@@ -42,3 +42,13 @@ textarea{width:100%;min-height:80px;padding:10px;border:1px solid #b7c9bf;border
 .bottom-nav{justify-content:space-around;gap:2px;flex-wrap:nowrap;padding:8px 4px max(8px,env(safe-area-inset-bottom))}
 .bottom-nav a{flex:1 1 0;text-align:center;display:flex;align-items:center;justify-content:center;white-space:normal;min-height:44px;line-height:1.1;font-size:13px;padding:5px 3px}
 @media(max-width:350px){.dashboard-stats .card{padding:10px}.dashboard-stats{gap:7px}.bottom-nav a{font-size:12px}}
+
+.food-calendar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center}
+.calendar-weekday{font-size:12px;font-weight:700;color:#526c61}
+.calendar-day,.calendar-future,.calendar-blank{min-height:44px;display:flex;align-items:center;justify-content:center;flex-direction:column;border-radius:8px}
+.calendar-day{background:#edf4ee;color:#16342c;text-decoration:none;font-weight:650}
+.calendar-future{color:#8d9f94;background:#f6f7f6}
+.calendar-today{outline:2px solid #22694f;outline-offset:-2px}
+.calendar-logged{background:#d9eadb}
+.calendar-dot{height:6px;width:6px;background:#22694f;border-radius:50%;display:block}
+.food-calendar a:focus-visible{outline:3px solid #123c33}

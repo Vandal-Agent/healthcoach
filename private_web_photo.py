@@ -315,6 +315,8 @@ def register_photo_routes(app, *, reader, barcode_lookup, today, selected_day, m
         op=request.form.get("operation")
         if op not in ("save","log","both") or (scan["kind"]=="meal" and op!="log"):
             abort(400,"Choose an available action.")
+        if not request.form.get("day"):
+            abort(400,"Choose the date to log.")
         day=selected_day(request.form.get("day"))
         meal=meal_value(request.form.get("meal"))
         try:

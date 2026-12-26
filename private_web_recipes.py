@@ -151,7 +151,7 @@ def register_recipe_routes(app, *, writable, today, selected_day, meal_value, is
     def recipes_list():
         with mutation_lock:
             items=recipes.list_saved_recipes()
-        return render_template("recipes_list.html",recipes=items)
+        return render_template("recipes_list.html",recipes=items,day=selected_day(request.args.get("day")))
 
     @app.get("/recipes/<int:recipe_id>")
     def recipe_detail(recipe_id):
@@ -160,7 +160,7 @@ def register_recipe_routes(app, *, writable, today, selected_day, meal_value, is
             available=active_recipe(recipe)
             linked_ok=full_links(recipe,linked)
         return render_template("recipe_detail.html",recipe=recipe,linked=linked,linked_ok=linked_ok,
-                               active=available,nutrients=NUTRIENTS)
+                               active=available,nutrients=NUTRIENTS,day=selected_day(request.args.get("day")))
 
     def editable(recipe_id):
         if recipe_id is None:

@@ -95,6 +95,8 @@ def register_restaurant_log_routes(app,*,writable,today,selected_day,meal_value,
         if request.method=="GET":
             return render_template("restaurant_log.html",key=key,state=state,current=today(),
                 yesterday=today()-timedelta(days=1),action=issue(("restaurant-log-review",key)))
+        if not request.form.get("day"):
+            abort(400,"Choose the date to log.")
         day=selected_day(request.form.get("day"))
         meal=meal_value(request.form.get("meal"))
         restaurant=request.form.get("restaurant","").strip()

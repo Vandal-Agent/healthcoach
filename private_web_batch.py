@@ -49,6 +49,10 @@ def register_batch_routes(app, *, selected_day, meal_value, issue, consume,
     def batch_add():
         if not writable:
             abort(403, "Food logging is disabled.")
+        if request.method == "POST" and not request.form.get("day"):
+            abort(400, "Choose the date to log.")
+        if request.args.get("day") and request.form.get("day") and request.args["day"] != request.form["day"]:
+            abort(400, "The logged date differs from the selected date.")
         day = selected_day(request.values.get("day"))
         meal = meal_value(request.values.get("meal", "breakfast"))
         with mutation_lock:

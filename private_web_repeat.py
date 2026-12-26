@@ -187,6 +187,8 @@ def register_repeat_routes(app, *, writable, today, selected_day, meal_value, is
         return selected_day(value)
 
     def source_date(target,value,required=False):
+        if target <= date(1900,1,1):
+            abort(400,"No earlier diary date is available to copy.")
         if not value:
             if required:
                 abort(400,"Choose the source day.")
@@ -195,7 +197,7 @@ def register_repeat_routes(app, *, writable, today, selected_day, meal_value, is
             source=date.fromisoformat(value)
         except (TypeError,ValueError):
             abort(400,"Choose a valid earlier date.")
-        if not target-timedelta(days=MAX_SOURCE_AGE)<=source<target or source>=today():
+        if not max(date(1900,1,1),target-timedelta(days=MAX_SOURCE_AGE))<=source<target or source>=today():
             abort(400,"Choose a completed day within the previous 30 days and before the target day.")
         return source
 
@@ -246,7 +248,7 @@ def register_repeat_routes(app, *, writable, today, selected_day, meal_value, is
             occupied={r["meal_category"] for r in all_target}
             available=[m for m in MEAL_ORDER if any(r["meal_category"]==m for r in all_source)]
             action=issue(copy_menu_stamp(day,source,all_source,all_target))
-        return render_template("repeat_log.html",day=day,source=source,source_min=day-timedelta(days=MAX_SOURCE_AGE),
+        return render_template("repeat_log.html",day=day,source=source,source_min=max(date(1900,1,1),day-timedelta(days=MAX_SOURCE_AGE)),
             source_max=day-timedelta(days=1),entries=all_source,available=available,occupied=occupied,
             preferred=preferred,action=action)
 

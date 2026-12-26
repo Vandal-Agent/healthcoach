@@ -99,7 +99,7 @@ class PrivateWebTests(TestCase):
 
     def test_stale_day_and_invalid_csrf(self):
         self.login()
-        self.assertEqual(self.client.get("/?day=2026-12-22").status_code,400)
+        self.assertEqual(self.client.get("/?day=2026-12-25").status_code,400)
         self.assertEqual(self.client.post("/add",data={"day":str(self.day)}).status_code,400)
 
     def test_manifest(self):
