@@ -1,6 +1,7 @@
 {% extends "base.html" %}{% block content %}
 <a class="back" href="{{ url_for('home') }}">← Daily dashboard</a>
 <h1>Meal targets</h1><p>Set optional calories and protein targets for the meals you want to plan. Leave either field blank for no target. Your existing daily goals stay unchanged.</p>
+{% if suggestion %}<p class="notice">Suggested meal targets are prefilled below. Review and edit them before saving. Existing targets remain unchanged until you save.</p>{% endif %}
 <section class="card">
 <h2>Daily goals &amp; configured meal totals</h2>
 <p>Daily calorie range: {% if low is not none %}<b>{{ fmt(low) }}–{{ fmt(high) }} kcal</b>{% else %}Not recorded{% endif %}</p>

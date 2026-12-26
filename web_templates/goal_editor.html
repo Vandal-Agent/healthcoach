@@ -1,0 +1,27 @@
+{% extends "base.html" %}{% block content %}
+<a class="back" href="{{ url_for('reports',view='goals') }}">← Goals</a>
+{% if stage=='form' %}
+<h1>{{ 'Edit goal' if goal else 'Set weight goal' }}</h1>
+<p>Choose your desired weight and date. HealthCoach uses your latest recorded weight and up to seven completed days of recorded total calorie burn to estimate a target range. No changes are saved until you confirm.</p>
+{% if error %}<p class="notice warning">{{ error }}</p>{% endif %}
+<form method="post" class="card">
+<input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="action" value="{{ action }}">
+<label>Goal weight (lb)<input name="target_weight" type="number" min="75" max="700" step="0.1" value="{{ weight_value }}" required></label>
+<label>Target date<input name="target_date" type="date" min="{{ min_date }}" value="{{ date_value }}" required></label>
+<button class="primary">Preview goal and targets</button>
+</form>
+{% else %}
+<h1>Review your goal</h1><p>Nothing has been saved yet.</p>
+<section class="card"><h2>Proposed weight goal</h2><p>Recorded weight: <b>{{ fmt(plan.inputs.current_weight) }} lb</b> ({{ plan.inputs.weight_date }})</p>
+<p>Goal: <b>{{ fmt(plan.target_weight) }} lb</b> by {{ plan.target_date }}</p>
+<p>Average recorded burn: <b>{{ fmt(plan.calculation.average_daily_burn) }} kcal/day</b> ({{ plan.calculation.burn_days }} completed days)</p>
+<p>Suggested calorie range: <strong>{{ fmt(plan.calculation.calorie_target_low) }}–{{ fmt(plan.calculation.calorie_target_high) }} kcal/day</strong></p>
+<p>Estimated weight on target date: {{ fmt(plan.calculation.projected_weight) }} lb</p>
+{% if not plan.calculation.safely_reachable %}<p class="notice warning">Your requested date exceeds the calculator's limits ({{ plan.calculation.limiting_reason }}). Consider a later target date rather than trying to lose weight faster.</p>{% else %}<p class="muted">The requested date falls within the calculator's current limits. This is not a guarantee or medical recommendation.</p>{% endif %}
+<p class="muted">Weight and calorie burn readings are estimates. This range is a planning tool, not a clinical prescription. Adjust with your healthcare professional as needed.</p></section>
+{% if suggested %}<section class="card"><h2>Suggested meal targets</h2><p>Example split of the daily calorie midpoint and your existing {{ protein_goal }} g protein goal. Optional; meal targets are not changed by saving your weight goal.</p>
+{% for meal,values in suggested.items() %}<p><b>{{ meal.title() }}</b>: {{ fmt(values.calories) }} kcal · {{ fmt(values.protein) }} g protein</p>{% endfor %}<p>After saving, you can review and adjust these from Meal targets.</p></section>{% endif %}
+<form method="post" action="{{ url_for('confirm_goal_editor') }}"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="action" value="{{ action }}"><input type="hidden" name="target_weight" value="{{ plan.target_weight }}"><input type="hidden" name="target_date" value="{{ plan.target_date }}"><button class="primary">Confirm goal and calorie range</button></form>
+<a class="button" href="{{ url_for('goal_editor') }}">Change goal or date</a>
+{% endif %}
+{% endblock %}

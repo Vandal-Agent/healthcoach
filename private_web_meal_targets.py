@@ -59,6 +59,13 @@ def register_meal_target_routes(app, *, issue, consume, mutation_lock, writable)
                 low,high=calorie_range(goals.get_latest_weight_goal_calculation())
             except Exception:
                 low,high=None,None
-            return render_template("meal_targets.html",targets=targets,sums=meal_targets.target_sums(targets),
+            suggestion = False
+            if writable and request.args.get("suggest") == "1":
+                from food.web_goal_planning import suggested_targets
+                preset = suggested_targets({"calorie_target_low":low,"calorie_target_high":high})
+                if preset:
+                    targets = preset
+                    suggestion = True
+            return render_template("meal_targets.html",targets=targets,sums=meal_targets.target_sums(targets),suggestion=suggestion,
                 low=low,high=high,protein_goal=DAILY_PROTEIN_GOAL_G,input_value=input_value,
                 action=issue(binding) if writable else None)

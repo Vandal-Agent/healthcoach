@@ -90,7 +90,8 @@
   <h2>Activity and recovery context</h2><div class="stats">{% for card in cards[4:] %}{{ metric(card,days) }}{% endfor %}</div>
   <p class="notice">Averages use recorded days only. Changes compare first and last recorded readings, not missing data. This report organizes trends; it does not diagnose or rate medical risk. Discuss medical interpretation with a clinician.</p>
 {% else %}
-  {% if not goal_detail.available %}<p class="notice warning">Saved goals are unavailable right now.</p>{% elif not goal_detail.goal %}<p class="notice">No active weight goal saved. You can create one in Telegram.</p>{% endif %}
+  {% if writable %}<div class="tool-links"><a class="button" href="{{ url_for('goal_editor') }}">{{ 'Edit goal' if goal_detail.goal else 'Set weight goal' }}</a>{% if goal_detail.calorie_range[0] is not none %}<a class="button" href="{{ url_for('meal_targets_settings',suggest=1) }}">Review suggested meal targets</a>{% endif %}</div>{% endif %}
+  {% if not goal_detail.available %}<p class="notice warning">Saved goals are unavailable right now.</p>{% elif not goal_detail.goal %}<p class="notice">No active weight goal saved. Use Set weight goal to create one.</p>{% endif %}
   {% if goal_detail.latest %}<section class="card"><p class="eyebrow">Latest recorded weight</p><strong class="number">{{ format_metric(goal_detail.latest.weight,'weight','lb') }}</strong><p>{{ goal_detail.latest.day.strftime('%b %d, %Y') }}</p></section>{% else %}<p>No weight reading in this period.</p>{% endif %}
   {% if goal_detail.goal %}
   <section class="card"><h3>Saved weight goal</h3>
