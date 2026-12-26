@@ -239,7 +239,9 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
             low, high = calorie_range(goals.get_latest_weight_goal_calculation())
         except Exception:
             low, high = None, None
-        return render_template("home.html", day=day, current=today(), previous=today()-timedelta(days=1),
+        from private_web_game import game_state
+        game = game_state(day,today(),entries,readings.get("_game_readings",readings),sync is not None,issue)
+        return render_template("home.html", game=game, day=day, current=today(), previous=today()-timedelta(days=1),
             calories=calories, protein=protein, groups=groups, readings=readings, steps=steps, weight=weight,
             low=low, high=high, protein_goal=DAILY_PROTEIN_GOAL_G,
             meal_progress=meal_progress, meal_targets_available=meal_targets_available,
@@ -540,6 +542,9 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
     from private_web_nutrition import register_nutrition_routes
     register_nutrition_routes(app, selected_day=selected_day)
 
+    from private_web_game import register_game_routes
+    register_game_routes(app, today=today, selected_day=selected_day, reader=report_reader,
+        writable=sync is not None, issue=issue, consume=consume, mutation_lock=mutation_lock)
     from private_web_reports import register_report_routes
     register_report_routes(app, reader=report_reader, today=today)
     from private_web_adaptive_coaching import register_adaptive_coaching_routes

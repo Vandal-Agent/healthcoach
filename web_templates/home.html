@@ -23,17 +23,16 @@
 {% if protein.value is not none and not protein.partial %}<progress value="{{ [protein.value,protein_goal]|min }}" max="{{ protein_goal }}" aria-label="Logged protein progress"></progress>
 <p class="target-caption">{{ (fmt(protein_goal-protein.value) ~ (' g remaining' if day==current else ' g below current goal')) if protein.value < protein_goal else 'Goal met' }}</p>{% endif %}
 </section>
-<section class="card compact-stat" data-metric="steps"><p class="eyebrow">STEPS</p><strong>{{ fmt(steps) }}{% if steps is not none %} steps{% endif %}</strong></section>
-<section class="card compact-stat" data-metric="weight"><p class="eyebrow">RECORDED WEIGHT</p><strong>{{ fmt(weight) }}{% if weight is not none %} lbs{% endif %}</strong><a href="{{ url_for('reports',view='weight') }}">Weight history</a></section>
 </div>
 <p class="muted log-note">Progress reflects food logged, not unrecorded meals. {% if calories.partial or protein.partial %}Some logged foods have incomplete nutrition.{% endif %}</p>
 <a class="quiet" href="{{ url_for('nutrition',day=day) }}">View nutrition breakdown</a>
 {% if writable %}<section class="card log-selector" id="log-food"><h2>Log Food</h2><p class="muted">Choose a meal for {{ 'today' if day==current else ('yesterday' if day==previous else day.isoformat()) }}.</p>
 <div class="meal-picker">{% for meal in ['breakfast','lunch','dinner','afternoon snack'] %}<a class="button" href="{{ url_for('batch_add',day=day,meal=meal) }}">{{ 'Snack' if meal=='afternoon snack' else meal.title() }}</a>{% endfor %}</div>
 <details><summary>Other meals</summary><div class="meal-picker">{% for meal in ['before breakfast','school snack','dessert'] %}<a class="button" href="{{ url_for('batch_add',day=day,meal=meal) }}">{{ meal.title() }}</a>{% endfor %}</div></details>
-<a class="button photo-shortcut" href="{{ url_for('quick_calorie',day=day) }}">Quick calorie entry</a>
+<details><summary>Other ways to log</summary><a class="button photo-shortcut" href="{{ url_for('quick_calorie',day=day) }}">Quick calorie entry</a>
 <a class="button photo-shortcut" href="{{ url_for('scan_barcode',day=day) }}">Scan barcode</a>
 {% if photo_enabled %}<a class="button photo-shortcut" href="{{ url_for('photo_upload',day=day) }}">Log from photo</a>{% endif %}
+</details>
 </section>{% endif %}
 <div class="row heading"><h2>Meals logged</h2><span class="muted">{{ groups|map(attribute=1)|map('length')|sum }} entries</span></div>
 <p><a class="quiet" href="{{ url_for('meal_targets_settings') }}">Meal targets</a>{% if not meal_targets_available %} · Meal target settings unavailable{% endif %}</p>
@@ -56,12 +55,18 @@
 <section class="card"><h3>Food log review</h3>{% if diary_review.confirmed %}<p>Reviewed: you confirmed nothing is missing. Later food changes reopen the review.</p>{% else %}<p>This past day may have missing food. If the food list above is complete, you can optionally confirm it for reports. This does not fill in unknown nutrition values.</p>
 <form method="post" action="{{ url_for('confirm_diary_day') }}"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="action" value="{{ diary_review.action }}"><input type="hidden" name="day" value="{{ day }}"><input type="hidden" name="fingerprint" value="{{ diary_review.fingerprint }}"><button class="primary">Nothing missing</button></form>{% endif %}</section>
 {% endif %}
+{% include "daily_game_card.html" %}
+<details class="card compact-tools"><summary>Apple Health &amp; weight</summary>
+<div class="dashboard-stats secondary-stats"><section class="card compact-stat" data-metric="steps"><p class="eyebrow">STEPS</p><strong>{{ fmt(steps) }}{% if steps is not none %} steps{% endif %}</strong></section>
+<section class="card compact-stat" data-metric="weight"><p class="eyebrow">RECORDED WEIGHT</p><strong>{{ fmt(weight) }}{% if weight is not none %} lbs{% endif %}</strong><a href="{{ url_for('reports',view='weight') }}">Weight history</a></section>
+</div>
 <div class="row heading"><h2>Apple Health</h2>{% if health_writable and day==current %}<a class="button" href="{{ url_for('health') }}">Enter health</a>{% endif %}</div>
 <section class="card"><p class="muted">{{ sync_text or "Sync timestamp not recorded" }}</p><p><a class="quiet" href="{{ url_for('sync_diagnostics') }}">Apple Health sync check</a></p><div class="metrics">
 {% for key,label,unit in [('sleep_hours','Sleep','hrs'),('total_cals','Total burn','kcal'),('active_cals','Active burn','kcal'),('exercise_minutes','Exercise','min'),('rhr','Resting HR','bpm'),('hrv','HRV','ms')] %}<div><small>{{ label }}</small><b>{{ fmt(readings.get(key)) }}{% if readings.get(key) is not none %} {{ unit }}{% endif %}</b></div>{% endfor %}</div>{% if health_writable and day==current %}<p class="muted health-caption">Enter or correct sleep and weight manually.</p>{% endif %}</section>
+</details>
 <section class="card row"><div><h3>Reports &amp; trends</h3><p class="muted">Weekly report, averages, weight and goals.</p></div><a class="button" href="{{ url_for('reports') }}">Reports</a></section>
-<section class="card food-tools" id="food-tools"><h2>Food tools</h2><div class="tool-links">
+<details class="card food-tools compact-tools" id="food-tools"{% if request.args.get('tools') == '1' %} open{% endif %}><summary>Food tools</summary><div class="tool-links">
 <a class="button" href="{{ url_for('library_view',kind='pantry') }}">Pantry</a><a class="button" href="{{ url_for('library_view',kind='library') }}">Food Library</a><a class="button" href="{{ url_for('recipes_list',day=day) }}">Saved Recipes</a>
-{% if writable %}<a class="button" href="{{ url_for('saved_meals',day=day) }}">Saved meals</a><a class="button" href="{{ url_for('restaurant',day=day) }}">Restaurant Coach</a><a class="button" href="{{ url_for('repeat_log',day=day) }}">Repeat previous meals</a><a class="button" href="{{ url_for('favorites',day=day,meal='breakfast') }}">Manage favorites</a>{% endif %}</div></section>
+{% if writable %}<a class="button" href="{{ url_for('saved_meals',day=day) }}">Saved meals</a><a class="button" href="{{ url_for('restaurant',day=day) }}">Restaurant Coach</a><a class="button" href="{{ url_for('repeat_log',day=day) }}">Repeat previous meals</a><a class="button" href="{{ url_for('favorites',day=day,meal='breakfast') }}">Manage favorites</a>{% endif %}</div></details>
 </div>
 {% endblock %}

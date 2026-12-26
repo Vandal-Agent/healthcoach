@@ -2,8 +2,26 @@
 import logging
 import re
 import threading
+from datetime import timedelta
 from private_web import create_app
 from private_web_reports import make_reports_reader
+
+def read_private_metrics(bot, day):
+    rows = bot.get_recent_rows_read_only(reference_date=day, days_back=0)
+    if not rows:
+        return None
+    readings = dict(bot.row_to_metrics(rows[-1]) or {})
+    # Reuse the same already-read rows and historical report's latest-valid
+    # per-metric semantics for points only; leave other health displays alone.
+    try:
+        report = bot.build_completed_day_report_data(
+            reference_date=day+timedelta(days=1), days=7, rows=rows)
+        by_date = report.get("records_by_date") or {}
+        record = by_date.get(day) or by_date.get(day.isoformat()) or {}
+        readings["_game_readings"] = {key:record.get(key) for key in ("steps","sleep_hours")}
+    except Exception:
+        readings["_game_readings"] = {}
+    return readings
 
 def make_live_app(bot, env):
     if env.get("HEALTH_PRIVATE_WEB_ENABLED") != "1":
@@ -16,8 +34,7 @@ def make_live_app(bot, env):
     if len(secret) < 32 or not password_hash:
         raise ValueError("Private web credentials are missing.")
     def metrics(day):
-        rows = bot.get_recent_rows_read_only(reference_date=day,days_back=0)
-        return bot.row_to_metrics(rows[-1]) if rows else None
+        return read_private_metrics(bot, day)
     def record_health(day, kind, value):
         setter = bot.set_today_sleep if kind == "sleep" else bot.set_today_weight
         return setter(value, expected_date=day)

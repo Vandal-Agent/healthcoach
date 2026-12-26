@@ -1,0 +1,15 @@
+<section class="card game-card" id="daily-game">
+<div class="row"><div><p class="eyebrow">DAILY CHALLENGE</p><h2>Health points</h2></div><a class="button" href="{{ url_for('leaderboard') }}">Leaderboard</a></div>
+{% if game %}
+<div class="game-score"><strong>{{ game.score.total }}<small> / 100</small></strong><span class="muted">{{ 'Points so far' if day==current else ('Recorded points' if game.score.complete else 'Incomplete score') }}</span></div>
+<progress value="{{ game.score.total }}" max="100" aria-label="Daily points"></progress>
+{% if not game.score.complete %}<p class="muted">Some data is still pending; incomplete days aren't ranked.</p>{% endif %}
+<details><summary>Points breakdown</summary><ul class="game-parts">{% for part in game.score.parts %}<li><div class="row"><b>{{ part.label }}</b><b>{{ 'Pending' if part.points is none else part.points ~ ' / ' ~ part.maximum }}</b></div><small>{{ part.detail }}</small></li>{% endfor %}</ul></details>
+<div class="workout-box"><h3>Workout of the day</h3><p><a href="{{ game.workout.url }}" target="_blank" rel="noopener noreferrer">{{ game.workout.title }} ↗</a></p><p class="muted">{{ game.workout.category }} · {{ game.workout.duration }} · No equipment</p>
+{% if game.completion == 'workout' %}<p class="workout-done">✓ Workout completed · 20 points</p>{% elif game.completion=='recovery' %}<p class="workout-done">✓ Recovery completed · 20 points</p>{% elif game.available %}<p class="muted">Not checked off</p>{% else %}<p class="muted">Workout tracking unavailable</p>{% endif %}
+{% if game.action %}
+<form method="post" action="{{ url_for('workout_complete') }}"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="action" value="{{ game.action }}"><input type="hidden" name="day" value="{{ day }}">
+{% if game.completion %}<button class="quiet" name="kind" value="undo">Undo check-off</button>{% else %}<div class="meal-picker"><button class="primary" name="kind" value="workout">✓ Completed</button><button class="primary" name="kind" value="recovery">Easier / recovery</button></div><small>Choose either after doing a suitable activity or taking planned recovery. Same points, once per day. Move at your own pace, rest when needed.</small>{% endif %}</form>
+{% endif %}</div>
+{% else %}<p class="muted">Daily scoring begins December 26, 2026.</p>{% endif %}
+</section>

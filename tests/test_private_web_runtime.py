@@ -59,3 +59,17 @@ class RuntimeTests(TestCase):
             self.assertEqual(response.status_code,303)
             setter=bot.set_today_sleep if kind=="sleep" else bot.set_today_weight
             setter.assert_called_once_with(expected,expected_date=date.fromisoformat(day))
+
+    def test_game_metrics_reuse_deduplicated_health_readings(self):
+        from datetime import timedelta
+        day=date(2026,12,27)
+        rows=[["earlier"],["later"]]
+        bot=SimpleNamespace(get_recent_rows_read_only=Mock(return_value=rows),
+            row_to_metrics=Mock(return_value={"steps":None,"sleep_hours":None,"weight":239}),
+            build_completed_day_report_data=Mock(return_value={"records_by_date":{
+                day:{"steps":9000,"sleep_hours":7,"total_burn":2300}}}))
+        result=private_web_runtime.read_private_metrics(bot,day)
+        self.assertIsNone(result["steps"])  # preserve existing manual health semantics
+        self.assertEqual(result["_game_readings"],{"steps":9000,"sleep_hours":7})
+        bot.get_recent_rows_read_only.assert_called_once_with(reference_date=day,days_back=0)
+        bot.build_completed_day_report_data.assert_called_once_with(reference_date=day+timedelta(days=1),days=7,rows=rows)

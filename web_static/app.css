@@ -67,3 +67,24 @@ textarea{width:100%;min-height:80px;padding:10px;border:1px solid #b7c9bf;border
 /* Meal management links remain separate, tappable controls on narrow phones. */
 .meal-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:2px}
 .meal-actions .quiet{display:inline-flex;align-items:center;white-space:nowrap;padding:5px 8px}
+
+/* Keep the daily essentials visible; expand secondary tools on demand. */
+.compact-tools summary,.game-card summary{cursor:pointer;color:#22694f;font-weight:700;min-height:44px;display:list-item;padding:10px 0}
+.compact-tools .secondary-stats{margin:8px 0}
+.compact-tools .card{box-shadow:none}
+.game-card{scroll-margin-top:12px}
+.game-card h2{margin:0;font-size:21px}
+.game-score{display:flex;align-items:baseline;gap:10px;margin:10px 0 0}
+.game-score strong{font-size:32px;line-height:1.1}
+.game-score small{display:inline;font-size:16px}
+.game-card progress{margin:7px 0}
+.game-parts{list-style:none;padding:0;margin:0}
+.game-parts li{border-top:1px solid #e9eee9;padding:8px 0}
+.workout-box{border-top:1px solid #dce7df;margin-top:10px;padding-top:12px}
+.workout-box a{color:#22694f;font-weight:700}
+.workout-box .meal-picker button{white-space:normal;min-width:0}
+.workout-box small{margin-top:8px}
+.workout-done{font-weight:700;color:#22694f}
+.game-stats{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.game-stats>div{padding:10px;background:#edf4ee;border-radius:10px}
+.game-stats strong{font-size:23px;display:block}
