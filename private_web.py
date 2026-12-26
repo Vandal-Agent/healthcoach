@@ -12,7 +12,7 @@ from flask import Flask, abort, flash, redirect, render_template, request, sessi
 from werkzeug.security import check_password_hash
 
 from food import finder, ledger, goals
-from food.daily_coaching import calorie_range, nutrient_summary, DAILY_PROTEIN_GOAL_G
+from food.daily_coaching import calorie_range, nutrient_summary, number, DAILY_PROTEIN_GOAL_G
 
 MEALS = ("before breakfast", "breakfast", "school snack", "lunch", "afternoon snack", "dinner", "dessert")
 CORE = ("breakfast", "lunch", "dinner", "afternoon snack")
@@ -211,20 +211,32 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
     def home():
         day = selected_day(request.args.get("day"))
         entries = ledger.list_food_entries(entry_date=day)
-        calories, incomplete_cal = nutrient_summary(entries, "calories")
-        protein, incomplete_protein = nutrient_summary(entries, "protein_g")
-        groups = [(meal, [e for e in entries if e["meal_category"] == meal]) for meal in MEALS]
+        def totals(rows, key):
+            amount, incomplete = nutrient_summary(rows, key)
+            known = any(number(e.get(key)) is not None for e in rows)
+            return {"value": amount if known else None, "partial": incomplete, "logged": bool(rows)}
+
+        calories = totals(entries, "calories")
+        protein = totals(entries, "protein_g")
+        groups = []
+        for meal in MEALS:
+            meal_entries = [e for e in entries if e["meal_category"] == meal]
+            groups.append((meal, meal_entries, totals(meal_entries, "calories")))
         try:
             readings = metrics(day) or {}
         except Exception:
             readings = {}
+        steps = number(readings.get("steps"))
+        weight = number(readings.get("weight"))
+        if weight is not None and not 50 <= weight <= 700:
+            weight = None
         try:
             low, high = calorie_range(goals.get_latest_weight_goal_calculation())
         except Exception:
             low, high = None, None
         return render_template("home.html", day=day, current=today(), previous=today()-timedelta(days=1),
-            calories=calories, protein=protein, incomplete=incomplete_cal or incomplete_protein,
-            groups=groups, readings=readings, low=low, high=high, protein_goal=DAILY_PROTEIN_GOAL_G,
+            calories=calories, protein=protein, groups=groups, readings=readings, steps=steps, weight=weight,
+            low=low, high=high, protein_goal=DAILY_PROTEIN_GOAL_G,
             sync_text=sync_status() if sync_status else None)
 
     def health_readings(day):
@@ -341,6 +353,11 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
                         foods.append((food, float(favorite["quantity"])))
         cards = [(f,q,issue(("add",str(day),meal,f["food_id"],f["active_nutrition_version_id"]))) for f,q in foods]
         return render_template("add.html", day=day, meal=meal, query=query, cards=cards)
+
+    from private_web_batch import register_batch_routes
+    register_batch_routes(app, selected_day=selected_day, meal_value=meal_value,
+        issue=issue, consume=consume, mutation_lock=mutation_lock,
+        sync_after=sync_after, writable=sync is not None)
 
     # A favorite is a shortcut, not a ledger entry. Managing it must never
     # create a food log or call the nutrition synchronization callback.

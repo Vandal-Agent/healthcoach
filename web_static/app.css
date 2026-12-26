@@ -13,3 +13,32 @@ textarea{width:100%;min-height:80px;padding:10px;border:1px solid #b7c9bf;border
 
 /* Keep wrapped navigation clear of page content on narrow screens. */
 @media(max-width:420px){body{padding-bottom:125px}}
+
+/* Phone-first dashboard: two readable columns, compact daily logging cards. */
+.dashboard-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:6px}
+.dashboard-stats .card{margin:0;padding:14px;min-width:0}
+.dashboard-stats .goal-card .number{font-size:clamp(26px,8vw,36px)}
+.goal-card span,.goal-card .muted{font-size:13px}
+.goal-card h3{font-size:16px}
+.goal-card p{margin:5px 0}
+.goal-card progress{margin:7px 0 1px}
+.target-caption{font-size:13px;font-weight:650;margin-bottom:0!important}
+.metric-warning{color:#674500;font-size:13px;font-weight:650}
+.compact-stat strong{font-size:19px;display:block;overflow-wrap:anywhere}
+.compact-stat a{display:block;font-size:13px;font-weight:650;color:#22694f;margin-top:3px}
+.log-note{margin:10px 0 14px}
+.log-selector{background:#e4f1e8;border-color:#bedbc6;scroll-margin-top:12px}
+.meal-picker{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.meal-picker .button{min-width:0;white-space:normal;text-align:center}
+.log-selector summary{padding:12px 0;color:#22694f;font-weight:650;cursor:pointer}
+.photo-shortcut{width:100%;margin-top:8px;background:#123c33!important}
+.dashboard-meal{padding:12px 14px;margin-bottom:8px}
+.dashboard-meal .food{padding:6px 0 0}
+.dashboard-meal p{margin:2px 0 0}
+.dashboard-meal .quiet{font-size:14px}
+.dashboard-meal .row>div{min-width:0;overflow-wrap:anywhere}
+.health-caption{margin-top:10px;margin-bottom:0}
+#food-tools{scroll-margin-top:12px}
+.bottom-nav{justify-content:space-around;gap:2px;flex-wrap:nowrap;padding:8px 4px max(8px,env(safe-area-inset-bottom))}
+.bottom-nav a{flex:1 1 0;text-align:center;display:flex;align-items:center;justify-content:center;white-space:normal;min-height:44px;line-height:1.1;font-size:13px;padding:5px 3px}
+@media(max-width:350px){.dashboard-stats .card{padding:10px}.dashboard-stats{gap:7px}.bottom-nav a{font-size:12px}}

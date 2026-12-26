@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 import math
 from typing import Any
 
@@ -307,6 +307,90 @@ def add_food_entry(
     increment_food_usage(food_id)
 
     return dict(row)
+
+
+def add_food_batch(
+    *,
+    entry_date: date | str,
+    meal_category: str,
+    items: list[tuple[int, int, float]],
+) -> list[dict[str, Any]]:
+    """Log reviewed active nutrition snapshots atomically, including usage counts."""
+    day = normalize_date(entry_date)
+    meal = normalize_meal_category(meal_category)
+    if not 1 <= len(items) <= 20:
+        raise ValueError("Select between one and twenty foods.")
+    seen = set()
+    normalized = []
+    for food_id, version_id, quantity in items:
+        food_id, version_id, quantity = int(food_id), int(version_id), float(quantity)
+        if food_id in seen or not math.isfinite(quantity) or not 0 < quantity <= 100:
+            raise ValueError("Choose each food once and enter a valid amount.")
+        seen.add(food_id)
+        normalized.append((food_id, version_id, quantity))
+
+    initialize_database()
+    timestamp = current_timestamp()
+    fields = ("calories", "protein_g", "carbohydrates_g", "fat_g", "fiber_g", "sugar_g", "sodium_mg")
+    results = []
+    with get_connection(DATABASE_PATH) as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        for food_id, version_id, quantity in normalized:
+            nutrition = connection.execute(
+                """SELECT n.* FROM foods f
+                JOIN nutrition_versions n ON n.nutrition_version_id = f.active_nutrition_version_id
+                    AND n.food_id = f.food_id
+                WHERE f.food_id = ? AND f.active_nutrition_version_id = ?
+                  AND COALESCE(f.verification_source, '') != 'archived_user_food'
+                  AND NOT EXISTS (SELECT 1 FROM food_consolidations c WHERE c.duplicate_food_id = f.food_id)""",
+                (food_id, version_id),
+            ).fetchone()
+            if nutrition is None or nutrition["calories"] is None:
+                raise ValueError("A selected food changed. Review again.")
+            if not math.isfinite(float(nutrition["calories"])) or nutrition["calories"] < 0:
+                raise ValueError("A selected food has invalid calories.")
+            values = [scale_value(nutrition[field], quantity) for field in fields]
+            cursor = connection.execute(
+                """INSERT INTO food_entries (
+                    entry_date, meal_category, food_id, nutrition_version_id, quantity,
+                    original_text, logging_source, quantity_is_estimated, user_confirmed,
+                    calories, protein_g, carbohydrates_g, fat_g, fiber_g, sugar_g, sodium_mg,
+                    created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, NULL, 'manual', 0, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (day, meal, food_id, version_id, quantity, *values, timestamp, timestamp),
+            )
+            connection.execute(
+                "UPDATE foods SET uses_since_verification = uses_since_verification + 1, updated_at = ? WHERE food_id = ?",
+                (timestamp, food_id),
+            )
+            results.append(dict(connection.execute(
+                "SELECT * FROM food_entries WHERE food_entry_id = ?", (cursor.lastrowid,)
+            ).fetchone()))
+    return results
+
+
+def recent_food_ids(*, entry_date: date | str, meal_category: str) -> list[int]:
+    """Unique recent foods, prioritizing the same meal; never read future diary dates."""
+    day = date.fromisoformat(normalize_date(entry_date))
+    meal = normalize_meal_category(meal_category)
+    initialize_database()
+    with get_connection(DATABASE_PATH) as connection:
+        rows = connection.execute(
+            """SELECT f.food_id,
+                    MAX(CASE WHEN e.meal_category = ? THEN e.entry_date END) AS matching_meal,
+                    MAX(e.entry_date) AS last_day, COUNT(*) AS uses
+               FROM food_entries e
+               LEFT JOIN food_consolidations c ON c.duplicate_food_id = e.food_id
+               JOIN foods f ON f.food_id = COALESCE(c.primary_food_id, e.food_id)
+               JOIN nutrition_versions n ON n.nutrition_version_id = f.active_nutrition_version_id
+               WHERE e.entry_date BETWEEN ? AND ?
+                 AND COALESCE(f.verification_source, '') != 'archived_user_food'
+                 AND n.calories IS NOT NULL
+               GROUP BY f.food_id
+               ORDER BY matching_meal DESC, last_day DESC, uses DESC, f.food_id LIMIT 30""",
+            (meal, (day-timedelta(days=30)).isoformat(), day.isoformat()),
+        ).fetchall()
+    return [int(row["food_id"]) for row in rows]
 
 
 def list_food_entries(

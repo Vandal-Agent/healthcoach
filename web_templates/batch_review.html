@@ -1,0 +1,13 @@
+{% extends "base.html" %}{% block content %}
+<a class="back" href="{{ url_for('batch_add',day=day,meal=meal) }}">← Start over</a>
+<h1>Review {{ 'Snack' if meal=='afternoon snack' else meal.title() }}</h1>
+<p>{{ day.strftime('%A, %B %d') }} · Nothing logged yet.</p>
+<form method="post" class="card"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="action" value="{{ action }}"><input type="hidden" name="day" value="{{ day }}"><input type="hidden" name="meal" value="{{ meal }}">
+{% for f,q in rows %}
+<input type="hidden" name="item" value="{{ f.food_id }}:{{ f.active_nutrition_version_id }}"><input type="hidden" name="qty_{{ f.food_id }}" value="{{ q }}">
+<div class="food"><b>{{ f.canonical_name }}</b><small>{{ fmt(q) }} × {{ f.serving_description }} · {{ fmt(f.calories*q) }} kcal{% if f.protein_g is not none %} · {{ fmt(f.protein_g*q) }} g protein{% else %} · Protein not recorded{% endif %}{% if f.verification_status != 'verified' %} · Estimated/unverified{% endif %}</small></div>
+{% endfor %}
+<h2>{{ fmt(calories) }} kcal</h2><p>{% if known_protein %}{{ fmt(protein) }} g {{ 'known protein (some foods are missing protein)' if partial_protein else 'protein' }}{% else %}Protein not recorded for selected foods{% endif %}</p>
+<button type="submit" class="primary" name="operation" value="confirm">Confirm log {{ rows|length }} {{ 'food' if rows|length==1 else 'foods' }}</button> <button type="submit" class="quiet" name="operation" value="edit">Change selections</button>
+</form>
+{% endblock %}

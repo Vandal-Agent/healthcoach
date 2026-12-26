@@ -1,0 +1,24 @@
+{% extends "base.html" %}{% block content %}
+<link rel="stylesheet" href="{{ url_for('static',filename='batch.css') }}">
+<a class="back" href="{{ url_for('home',day=day) }}">← Back to report</a>
+<div class="heading"><div><p class="eyebrow">QUICK LOG</p><h1>Log {{ 'Snack' if meal=='afternoon snack' else meal.title() }}</h1><p>{{ day.strftime('%A, %B %d') }}</p></div><a class="quiet" href="{{ url_for('add',day=day,meal=meal) }}">Other food tools</a></div>
+<div class="tool-links"><a class="button" href="{{ url_for('typed_food',day=day,meal=meal) }}">Type what I ate</a><a class="button" href="{{ url_for('repeat_log',day=day,meal=meal) }}">Repeat meal</a><a class="button" href="{{ url_for('restaurant',day=day,meal=meal) }}">Restaurant Coach</a>{% if photo_enabled %}<a class="button" href="{{ url_for('photo_upload',day=day,meal=meal) }}">Log from photo</a>{% endif %}</div>
+<p>Select everything you ate, adjust servings, and review before logging.</p>
+<label for="batch-search">Search saved foods</label>
+<input id="batch-search" type="search" placeholder="Search Pantry or Food Library" autocomplete="off">
+<form method="post" id="batch-picker">
+<input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="action" value="{{ action }}">
+<input type="hidden" name="day" value="{{ day }}"><input type="hidden" name="meal" value="{{ meal }}"><input type="hidden" name="operation" value="review">
+<div class="row heading"><h2>Favorites &amp; recent foods</h2><a class="quiet" href="{{ url_for('favorites',day=day,meal=meal) }}">Manage Favorites</a></div>
+{% for f,q,group in rows %}
+{% if loop.first or group != loop.previtem[2] %}<h3 class="batch-group" data-group="{{ group }}">{{ {'favorite':'Your favorites','recent':'Recent foods','library':'Saved foods'}[group] }}</h3>{% endif %}
+<div class="card batch-row" data-group="{{ group }}" data-search="{{ f.canonical_name }} {{ f.brand or '' }} {{ f.restaurant or '' }} {{ f.aliases or '' }} {{ f.pantry_locations or '' }}">
+<label class="batch-choice"><input type="checkbox" name="item" value="{{ f.food_id }}:{{ f.active_nutrition_version_id }}"{{ ' checked' if f.food_id in selected else '' }}><span><b>{{ f.canonical_name }}</b><small>{{ f.serving_description }} · {{ fmt(f.calories) }} kcal · {{ fmt(f.protein_g) }} g protein{% if f.pantry_count %} · In Pantry{% endif %}{% if f.verification_status != 'verified' %} · Estimated/unverified{% endif %}</small></span></label>
+<label class="batch-amount">Servings <input name="qty_{{ f.food_id }}" type="number" min="0.01" max="100" step="any" value="{{ q }}"></label>
+</div>
+{% else %}<p>No saved foods with calories yet.</p>{% endfor %}
+<p id="batch-empty" hidden>No matching saved foods.</p>
+<div class="card batch-review-bar"><div class="row"><strong id="batch-count" aria-live="polite">Select foods to review</strong><button class="primary" type="submit">Review selected</button></div></div>
+</form>
+<script src="{{ url_for('static',filename='batch_picker.js') }}" defer></script>
+{% endblock %}

@@ -1,0 +1,3 @@
+- Write route tests for missing/partial nutrition independently, calorie/protein goal outcomes, available metrics, exact dates, and preserved links.
+- Adjust only home view context and dashboard templates plus responsive styling; retain existing add/edit/report/health routes.
+- Verify against synthetic ledger and metrics, plus private web regression suite.
