@@ -21,6 +21,7 @@ from loseit_coaching import (
     build_weekly_health_report,
 )
 from food.daily_coaching import format_afternoon_coaching
+from food.day_reviews import confirm_food_day
 from food.database import (
     get_pending_unresolved_foods,
     get_portion_profile,
@@ -2959,6 +2960,12 @@ def handle_morning_food_review_callback(callback):
         open_report_detail(chat_id, "yesterday")
         return
     if action == "done":
+        try:
+            confirm_food_day(target_date)
+        except Exception:
+            logging.warning("Could not save completed food review")
+            send_telegram_msg("Could not save this food review. Please try Nothing missing again.", chat_id=chat_id)
+            return
         active = get_active_conversation(chat_id) or {}
         context = active.get("known_data") or {}
         if context.get("_morning_food_review") and context.get("_entry_date") == target_date.isoformat():

@@ -240,7 +240,8 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
         return render_template("home.html", day=day, current=today(), previous=today()-timedelta(days=1),
             calories=calories, protein=protein, groups=groups, readings=readings, steps=steps, weight=weight,
             low=low, high=high, protein_goal=DAILY_PROTEIN_GOAL_G,
-            sync_text=sync_status() if sync_status else None)
+            sync_text=sync_status() if sync_status else None,
+            diary_review=diary_review_state(day,today(),entries,sync is not None,issue))
 
     def health_readings(day):
         try:
@@ -528,6 +529,10 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
     register_quick_calorie_routes(app, writable=sync is not None, today=today,
         selected_day=selected_day, meal_value=meal_value, issue=issue, consume=consume,
         mutation_lock=mutation_lock, sync_after=sync_after)
+
+    from private_web_patterns import register_pattern_routes, diary_review_state
+    register_pattern_routes(app, today=today, selected_day=selected_day,
+        consume=consume, mutation_lock=mutation_lock, writable=sync is not None)
 
     from private_web_nutrition import register_nutrition_routes
     register_nutrition_routes(app, selected_day=selected_day)

@@ -1,13 +1,14 @@
 """Read-only private mobile reports, using existing Tracker and Ledger semantics."""
 from datetime import date, timedelta
 from math import isfinite
-from pathlib import Path
 
 from flask import abort, render_template, request
 
 from private_web_progress import progress_charts
 from food.weekly_coaching import build_weekly_review
 from food import goals, ledger
+from food.day_reviews import read_reviewed_food_days
+from food.food_patterns import classify_day
 from food.daily_coaching import (DAILY_PROTEIN_GOAL_G, EARLY_PROTEIN_MEALS,
                                  calorie_range, goal_target, number, nutrient_summary)
 
@@ -119,28 +120,15 @@ def period_dates(end,days):
 
 
 def read_food_days(start,end):
-    """One bounded read of immutable ledger nutrition snapshots, not Sheet totals."""
-    # The Ledger is initialized by the existing app. Avoid schema or file
-    # creation while viewing a report; missing DB is an unavailable source.
-    if not Path(ledger.DATABASE_PATH).is_file():
-        raise FileNotFoundError("Food Ledger unavailable.")
-    with ledger.get_connection(ledger.DATABASE_PATH) as connection:
-        rows=connection.execute("""
-            SELECT entry_date,meal_category,calories,protein_g
-            FROM food_entries
-            WHERE entry_date BETWEEN ? AND ?
-            ORDER BY entry_date,food_entry_id
-            """,(start.isoformat(),end.isoformat())).fetchall()
-    by_date={}
-    for row in rows:
-        entry=dict(row)
-        by_date.setdefault(date.fromisoformat(entry["entry_date"]),[]).append(entry)
-    return by_date
+    """One bounded snapshot, including voluntary reviews of unchanged entries."""
+    grouped,_ = read_reviewed_food_days(start,end)
+    return grouped
 
 
 def summarize_day_food(entries,threshold):
     result={"dietary_cals":None,"protein":None,"early_protein":None,
             "cal_eligible":False,"protein_eligible":False,"early_eligible":False,
+            "balance_eligible":False,"review_confirmed":False,
             "entries_count":len(entries) if entries is not None else None,
             "food_status":"Food Ledger unavailable","food_flags":[]}
     if entries is None:
@@ -148,21 +136,19 @@ def summarize_day_food(entries,threshold):
     if not entries:
         result["food_status"]="No food logged"
         return result
-    calories,cal_missing=nutrient_summary(entries,"calories")
-    protein,protein_missing=nutrient_summary(entries,"protein_g")
-    if any(number(e.get("calories")) is not None for e in entries):
-        result["dietary_cals"]=calories
-    if any(number(e.get("protein_g")) is not None for e in entries):
-        result["protein"]=protein
+    assessment=classify_day(entries,threshold)
+    result.update(dietary_cals=assessment["calories"],protein=assessment["protein"],
+                  cal_eligible=assessment["cal_eligible"],protein_eligible=assessment["protein_eligible"],
+                  balance_eligible=assessment["balance_eligible"],review_confirmed=assessment["confirmed"])
+    _,cal_missing=nutrient_summary(entries,"calories")
+    _,protein_missing=nutrient_summary(entries,"protein_g")
     flags=[]
-    if cal_missing:
+    if cal_missing or assessment["calories"] is None:
         flags.append("Calories incomplete")
-    if protein_missing:
+    if protein_missing or assessment["protein"] is None:
         flags.append("Protein incomplete")
-    if calories<threshold or cal_missing:
+    if not assessment["cal_eligible"]:
         flags.append("Food log may be incomplete")
-    result["cal_eligible"]=not cal_missing and calories>=threshold
-    result["protein_eligible"]=result["cal_eligible"] and not protein_missing
     early_entries=[e for e in entries if e.get("meal_category") in EARLY_PROTEIN_MEALS]
     if early_entries:
         early,early_missing=nutrient_summary(early_entries,"protein_g")
@@ -170,7 +156,7 @@ def summarize_day_food(entries,threshold):
             result["early_protein"]=early
             result["early_eligible"]=result["cal_eligible"]
     result["food_flags"]=flags
-    result["food_status"]="Review food data" if flags else "Logged food"
+    result["food_status"]="Food log reviewed" if assessment["confirmed"] else ("Review food data" if flags else "Logged food")
     return result
 
 
@@ -197,7 +183,7 @@ def summary_cards(records):
 
 def calorie_balance(records):
     values=[r["total_burn"]-r["dietary_cals"] for r in records
-            if r["cal_eligible"] and r["total_burn"] is not None and r["total_burn"]>0]
+            if r["balance_eligible"] and r["total_burn"] is not None and r["total_burn"]>0]
     return {"average":sum(values)/len(values) if values else None,"count":len(values)}
 
 
@@ -305,7 +291,7 @@ def weekly_coaching_review(data, end):
         records, active_goals=data.get("activity_goals") or [],
         calculation=calculation, food_available=food_by_date is not None,
     )
-    review["note"] += f" Food logs below {threshold:,.0f} calories or with unknown calories are excluded from calorie scoring; unknown protein also excludes protein scoring."
+    review["note"] += f" Food logs below {threshold:,.0f} calories are excluded unless you confirmed a positive, fully known calorie total. Missing calories always exclude calorie scoring, and missing protein excludes protein scoring."
     if not data.get("sheet_available"):
         review["summary"].insert(0, "Health Tracker is unavailable; health readings were not assumed.")
     return review

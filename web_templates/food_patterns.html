@@ -1,0 +1,19 @@
+{% extends "base.html" %}{% block content %}
+<a class="back" href="{{ url_for('reports') }}">← Reports</a><h1>Food &amp; habit patterns</h1>
+<p>{{ start.strftime('%b %d, %Y') }} – {{ end.strftime('%b %d, %Y') }}</p><p class="muted">Previous 28 completed days. Today is excluded.</p>
+{% if result is none %}<p class="notice warning">Food Ledger unavailable. No patterns inferred.</p>
+{% else %}
+<section class="card"><h2>Data coverage</h2>
+<p><b>{{ result.eligible_calories }} of 28</b> days eligible for calorie comparisons.</p><p><b>{{ result.eligible_protein }} of 28</b> days eligible for protein comparisons.</p>
+<p>{{ result.confirmed }} logged days reviewed by you · {{ result.not_logged }} without food logged · {{ result.incomplete_calories }} logged days not eligible for calorie comparisons.</p>
+{% if result.eligible_protein %}<p>130g protein goal met on {{ result.protein_hits }} of {{ result.eligible_protein }} eligible days.</p>{% endif %}
+<p class="muted">A day qualifies with all calorie values known and at least {{ fmt(result.threshold) }} logged calories, or a positive calorie total you explicitly reviewed. Unknown protein excludes protein comparisons. No-log days are never treated as zero.</p></section>
+<h2>Foods and daily calories</h2>
+{% for food in result.foods %}<section class="card"><h3>{{ food.name }}</h3><p>Days with this food: {{ fmt(food.with_average) }} kcal average ({{ food.with_count }} days)</p><p>Days without: {{ fmt(food.without_average) }} kcal average ({{ food.without_count }} days)</p><p><b>{{ fmt(food.difference|abs) }} kcal {{ 'higher' if food.difference>0 else 'lower' }} on days with this food</b></p></section>{% else %}<p>No clear comparison yet. At least {{ result.min_group }} eligible days with and without each food, and a difference of 100 calories or more, are required.</p>{% endfor %}
+<h2>Meals and daily protein</h2>
+{% for meal in result.meals %}<section class="card"><h3>{{ meal.meal.title() }}</h3><p>On days meeting 130g: {{ fmt(meal.hit_average) }}g average in this meal ({{ meal.hit_count }} days)</p><p>On days below 130g: {{ fmt(meal.below_average) }}g average ({{ meal.below_count }} days)</p></section>{% else %}<p>Not enough comparable days yet, or differences are under 5g. Only days with this meal logged and complete protein values count.</p>{% endfor %}
+<h2>Weekdays vs. weekends</h2>{% if result.weekend %}<section class="card"><p>Weekdays: {{ fmt(result.weekend.weekday_average) }} kcal average ({{ result.weekend.weekday_count }} eligible days)</p><p>Weekends: {{ fmt(result.weekend.weekend_average) }} kcal average ({{ result.weekend.weekend_count }} eligible days)</p><small>Calendar weekdays and weekends, not assumed work shifts.</small></section>{% else %}<p>At least {{ result.min_group }} eligible weekdays and weekend days are needed.</p>{% endif %}
+<p class="notice">These are descriptive associations in your logs, not evidence that a food caused a higher or lower calorie day. Portions, other foods, activity and missing entries can affect the comparisons. No goal changes or compensatory eating recommendations.</p>
+{% if result.review_days %}<details><summary>Review dates with missing or incomplete data</summary>
+{% for r in result.review_days|reverse %}<div class="card row" data-day="{{ r.day.isoformat() }}"><a href="{{ url_for('home',day=r.day) }}">{{ r.day.strftime('%a, %b %d') }}</a><span class="muted">{{ 'No food logged' if not r.entries else ('Review calories / missing food' if not r.cal_eligible else 'Protein incomplete') }}</span></div>{% endfor %}</details>{% endif %}
+{% endif %}{% endblock %}

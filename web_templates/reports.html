@@ -11,7 +11,7 @@
 <a class="back" href="{{ url_for('home') }}">← Daily report</a>
 <div class="heading"><div><p class="eyebrow">HISTORY &amp; TRENDS</p><h1>Reports</h1></div></div>
 <section class="card"><div class="tool-links">
-<a class="button" href="{{ url_for('nutrition') }}">Nutrition breakdown</a><a class="button" href="{{ url_for('history') }}">Food history calendar</a>{{ link('coaching','Weekly coaching review') }}{{ link('weekly','Weekly report') }}{{ link('averages','7-day averages',7) }}{{ link('averages','30-day averages',30) }}
+<a class="button" href="{{ url_for('nutrition') }}">Nutrition breakdown</a><a class="button" href="{{ url_for('history') }}">Food history calendar</a><a class="button" href="{{ url_for('food_patterns') }}">Food &amp; habit patterns</a>{{ link('coaching','Weekly coaching review') }}{{ link('weekly','Weekly report') }}{{ link('averages','7-day averages',7) }}{{ link('averages','30-day averages',30) }}
 {{ link('progress','Progress charts') }}{{ link('weight','Weight history') }}{{ link('heart','Heart health') }}{{ link('goals','Goals') }}
 </div></section>
 {% if view=='coaching' %}<h2>Weekly coaching review</h2>
@@ -39,10 +39,10 @@
   </section>
   <h2>Food averages: eligible days</h2>
   <div class="stats">{% for card in cards if card.food %}{{ metric(card,days) }}{% endfor %}</div>
-  <p class="notice">Food averages exclude no-log days, days with missing calories or less than {{ format_metric(review_threshold,'dietary_cals','kcal') }} logged, and (for protein) days with missing protein. A low-calorie log may be incomplete; this is a logging review threshold, not a prescribed calorie target. Logged totals may still not represent everything eaten.</p>
+  <p class="notice">Food averages exclude no-log days, days with missing calories, and days below {{ format_metric(review_threshold,'dietary_cals','kcal') }} unless reviewed with a positive known calorie total. Protein averages also exclude missing protein. A low-calorie log may be incomplete; this is a logging review threshold, not a prescribed calorie target. Logged totals may still not represent everything eaten.</p>
   {% else %}<p class="notice warning">Food Ledger unavailable. No calorie or protein totals were assumed.</p>{% endif %}
   {% if view=='weekly' %}
-  <section class="card" data-metric="calorie_balance"><p class="eyebrow">Estimated calorie balance</p><h3>{{ format_metric(balance.average,'dietary_cals','kcal') }}</h3><p class="muted">{{ balance.count }} of {{ days }} days with both positive total burn and eligible calorie logs.</p><small>Average estimated burn minus logged calories. Does not establish actual energy balance or predict weight change.</small></section>
+  <section class="card" data-metric="calorie_balance"><p class="eyebrow">Estimated calorie balance</p><h3>{{ format_metric(balance.average,'dietary_cals','kcal') }}</h3><p class="muted">{{ balance.count }} of {{ days }} days with both positive total burn and eligible calorie logs.</p><small>Average estimated burn minus logged calories; days below the review threshold are excluded even if reviewed. Does not establish actual energy balance or predict weight change.</small></section>
   <h2>Goal results</h2>
   {% for g in goal_results %}
   <section class="card"><h3>{{ g.label }} · {{ format_metric(g.target,'steps' if not g.unit else 'protein',g.unit) }}</h3>

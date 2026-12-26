@@ -20,6 +20,7 @@ class MorningFoodReviewTests(TestCase):
         self.cancel = stack.enter_context(patch.object(app, "cancel_conversation"))
         self.answer = stack.enter_context(patch.object(app, "answer_food_receipt_callback"))
         self.close = stack.enter_context(patch.object(app, "close_food_receipt_choice"))
+        self.review = stack.enter_context(patch.object(app,"confirm_food_day"))
         self.active = stack.enter_context(patch.object(app, "get_active_conversation", return_value=None))
         self.entries = stack.enter_context(patch.object(app, "list_food_entries",
             return_value=[{"canonical_name": "Apple", "calories": 95, "meal_category": "breakfast"}]))
@@ -83,11 +84,13 @@ class MorningFoodReviewTests(TestCase):
         self.tap("lunch", sender=456)
         self.tap("lunch", chat_type="group")
         self.start.assert_not_called()
+        self.review.assert_not_called()
 
     def test_nothing_missing_does_not_edit_food(self):
         with patch.object(app, "add_food_entry") as add, patch.object(app, "delete_food_entry") as delete:
             self.tap("done")
         self.assertIn("1250", self.send.call_args.args[0].replace(",", ""))
+        self.review.assert_called_once_with(self.yesterday)
         add.assert_not_called()
         delete.assert_not_called()
         self.start.assert_not_called()
@@ -136,3 +139,9 @@ class MorningFoodReviewTests(TestCase):
         interpret.assert_not_called()
         self.cancel.assert_called_once_with(123)
         self.assertIn("mfr:2026-08-22:lunch", self.button_codes())
+
+    def test_review_save_failure_is_not_reported_complete(self):
+        self.review.side_effect=RuntimeError("offline")
+        self.tap("done")
+        self.assertIn("Could not save",self.send.call_args.args[0])
+        self.close.assert_not_called()

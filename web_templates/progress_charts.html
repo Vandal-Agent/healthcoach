@@ -30,7 +30,7 @@
   {% if card.key=='weight' %}
   <p class="muted">● Actual weights · ■ Dashed trend: trailing 7 calendar days, at least 3 recorded weights within this report. Trend shown only on measured days; gaps are not filled.</p>
   {% if not card.chart.trend %}<p class="muted">Not enough nearby weigh-ins for the trend yet.</p>{% endif %}
-  {% elif card.key in ['dietary_cals','protein'] %}<small class="muted">Amber/dashed bars indicate a nutrient gap or possible incomplete food logging. Review threshold: {{ format_metric(review_threshold,'dietary_cals','kcal') }} logged, not a prescribed calorie target.</small>{% endif %}
+  {% elif card.key in ['dietary_cals','protein'] %}<small class="muted">Amber/dashed bars indicate a nutrient gap or possible incomplete food logging. Review threshold: {{ format_metric(review_threshold,'dietary_cals','kcal') }} logged unless you confirmed nothing missing; not a prescribed calorie target.</small>{% endif %}
   {% else %}<p>No recorded values in this period.</p>{% endif %}
 </section>
 {% endfor %}
