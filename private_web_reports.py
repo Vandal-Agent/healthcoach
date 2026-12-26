@@ -5,6 +5,7 @@ from pathlib import Path
 
 from flask import abort, render_template, request
 
+from private_web_progress import progress_charts
 from food import goals, ledger
 from food.daily_coaching import (DAILY_PROTEIN_GOAL_G, EARLY_PROTEIN_MEALS,
                                  calorie_range, goal_target, number, nutrient_summary)
@@ -28,7 +29,7 @@ HEART_METRICS = (
     ("sleep_hours", "Sleep", "", "average_sleep", "sleep_entries"),
     ("weight", "Weight", "lb", "average_weight", "weight_entries"),
 )
-VIEWS = {"weekly": (7,), "averages": (7, 30), "weight": (30,), "heart": (7, 14, 30), "goals": (30,)}
+VIEWS = {"weekly": (7,), "averages": (7, 30), "weight": (30,), "heart": (7, 14, 30), "goals": (30,), "progress": (7, 30, 90)}
 
 
 def make_reports_reader(bot):
@@ -50,8 +51,20 @@ def make_reports_reader(bot):
                 # The completed-day builder excludes its reference_date;
                 # tomorrow as reference includes today's latest official weight.
                 completed_reference = end+timedelta(days=1)
-                result["completed"] = bot.build_completed_day_report_data(
-                    reference_date=completed_reference,days=days,rows=rows)
+                if view == "progress" and days == 90:
+                    # Reuse the bounded completed-day builder for three disjoint
+                    # 30-day windows, all from the same already-read sheet rows.
+                    # Existing Telegram and report period validation is unchanged.
+                    combined = {}
+                    for offset in (0, 30, 60):
+                        report = bot.build_completed_day_report_data(
+                            reference_date=completed_reference-timedelta(days=offset),
+                            days=30,rows=rows)
+                        combined.update(report.get("records_by_date") or {})
+                    result["completed"] = {"records_by_date":combined}
+                else:
+                    result["completed"] = bot.build_completed_day_report_data(
+                        reference_date=completed_reference,days=days,rows=rows)
             result["sheet_available"] = True
         except Exception:
             # Food Ledger reports remain available if Sheets cannot be read.
@@ -308,14 +321,25 @@ def register_report_routes(app, *, reader, today):
             context.update(cards=cards,bp=bp)
         else:
             food_by_date=None
-            if view in {"weekly","averages"}:
+            if view in {"weekly","averages","progress"}:
                 try:
                     food_by_date=read_food_days(start,end)
                 except Exception:
                     pass
             records=completed_records(data.get("completed") or {},end,days,food_by_date,threshold)
             context.update(records=records,weight_points=[r for r in records if r["weight"] is not None])
-            if view=="goals":
+            if view=="progress":
+                # Guard against aggregate overflow (for instance from corrupt
+                # imported values) instead of plotting a nonfinite total.
+                for record in records:
+                    for field in ("dietary_cals","protein"):
+                        if record[field] is not None and not isfinite(record[field]):
+                            record[field] = None
+                            record["food_flags"].append(
+                                "Calories total unavailable" if field=="dietary_cals" else "Protein total unavailable")
+                context.update(charts=progress_charts(records),
+                               food_available=food_by_date is not None)
+            elif view=="goals":
                 context.update(goal_detail=goal_details(records,active_goals),protein_goal=DAILY_PROTEIN_GOAL_G)
             elif view=="weight":
                 context.update(chart=weight_chart(records),

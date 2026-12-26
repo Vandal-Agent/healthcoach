@@ -83,6 +83,7 @@ def find_by_search_key(
                     matched_foods.food_id
               )
             WHERE lower(matched_foods.search_key) = lower(?)
+              AND COALESCE(matched_foods.verification_source,'') != 'quick_calorie_diary_only'
             LIMIT 1
             """,
             (search_key.strip(),),

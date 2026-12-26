@@ -12,17 +12,19 @@
 <div class="heading"><div><p class="eyebrow">HISTORY &amp; TRENDS</p><h1>Reports</h1></div></div>
 <section class="card"><div class="tool-links">
 <a class="button" href="{{ url_for('nutrition') }}">Nutrition breakdown</a><a class="button" href="{{ url_for('history') }}">Food history calendar</a>{{ link('weekly','Weekly report') }}{{ link('averages','7-day averages',7) }}{{ link('averages','30-day averages',30) }}
-{{ link('weight','Weight history') }}{{ link('heart','Heart health') }}{{ link('goals','Goals') }}
+{{ link('progress','Progress charts') }}{{ link('weight','Weight history') }}{{ link('heart','Heart health') }}{{ link('goals','Goals') }}
 </div></section>
 {% if view=='weekly' %}<h2>Weekly report</h2>
 {% elif view=='averages' %}<h2>{{ days }}-day averages</h2>
 {% elif view=='weight' %}<h2>Weight history</h2>
+{% elif view=='progress' %}<h2>Progress charts</h2><div class="tool-links">{{ link('progress','7 days',7) }}{{ link('progress','30 days',30) }}{{ link('progress','90 days',90) }}</div>
 {% elif view=='heart' %}<h2>Heart health</h2><div class="tool-links">{{ link('heart','7 days',7) }}{{ link('heart','14 days',14) }}{{ link('heart','30 days',30) }}</div>
 {% else %}<h2>Goal progress</h2>{% endif %}
 <p>{{ start.strftime('%b %d, %Y') }} – {{ end.strftime('%b %d, %Y') }}</p>
 <p class="muted">{% if view in ['heart','goals'] %}Includes today’s available readings. Today's readings may change.{% else %}Previous {{ days }} completed days. Today is excluded.{% endif %}</p>
 {% if not sheet_available %}<p class="notice warning">Health Tracker is unavailable. Missing readings stay missing; available Food Ledger or goal information is shown below.</p>{% endif %}
-{% if view in ['weekly','averages'] %}
+{% if view=='progress' %}{% include 'progress_charts.html' %}
+{% elif view in ['weekly','averages'] %}
   <h2>Health averages</h2>
   <div class="stats">{% for card in cards if not card.food %}{{ metric(card,days) }}{% endfor %}</div>
   <p class="muted">Weight change across recorded days: {{ weight_change }}. Missing readings are never treated as zero.</p>

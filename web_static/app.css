@@ -52,3 +52,14 @@ textarea{width:100%;min-height:80px;padding:10px;border:1px solid #b7c9bf;border
 .calendar-logged{background:#d9eadb}
 .calendar-dot{height:6px;width:6px;background:#22694f;border-radius:50%;display:block}
 .food-calendar a:focus-visible{outline:3px solid #123c33}
+
+.progress-chart svg{display:block;max-width:600px;margin:8px auto}
+.progress-chart h3{margin-bottom:4px}
+.progress-chart p{margin:5px 0}
+.progress-table-wrap{overflow-x:auto;max-width:100%;margin-top:10px}
+.progress-table{border-collapse:collapse;text-align:left;font-size:14px;width:100%}
+.progress-table caption{text-align:left;color:#526c61;padding-bottom:9px}
+.progress-table th,.progress-table td{padding:8px;border-bottom:1px solid #dce7df;vertical-align:top}
+.progress-table th{white-space:nowrap}
+.progress-table td{min-width:76px;overflow-wrap:anywhere;max-width:140px}
+.progress-table td:last-child{min-width:145px}

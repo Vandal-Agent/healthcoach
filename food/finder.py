@@ -115,7 +115,8 @@ def _all_food_locations() -> list[dict[str, Any]]:
             LEFT JOIN nutrition_versions
               ON nutrition_versions.nutrition_version_id =
                  foods.active_nutrition_version_id
-            WHERE NOT EXISTS (
+            WHERE COALESCE(foods.verification_source,'') != 'quick_calorie_diary_only'
+              AND NOT EXISTS (
                 SELECT 1
                 FROM food_consolidations
                 WHERE food_consolidations.duplicate_food_id = foods.food_id

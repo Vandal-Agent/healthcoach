@@ -521,6 +521,11 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
         issue=issue, consume=consume, writable=sync is not None,
         online_reader=restaurant_search, photo_reader=restaurant_photo, cache_result=cache_restaurant_result)
 
+    from private_web_quick_calorie import register_quick_calorie_routes
+    register_quick_calorie_routes(app, writable=sync is not None, today=today,
+        selected_day=selected_day, meal_value=meal_value, issue=issue, consume=consume,
+        mutation_lock=mutation_lock, sync_after=sync_after)
+
     from private_web_nutrition import register_nutrition_routes
     register_nutrition_routes(app, selected_day=selected_day)
 

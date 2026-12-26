@@ -28,7 +28,7 @@ def read_nutrition_entries(day):
     with closing(sqlite3.connect(uri,uri=True)) as connection:
         connection.row_factory=sqlite3.Row
         rows=connection.execute("""
-            SELECT e.*, f.canonical_name, f.brand, f.restaurant,
+            SELECT e.*, CASE WHEN f.verification_source='quick_calorie_diary_only' THEN n.source_item_id ELSE f.canonical_name END AS canonical_name, f.brand, f.restaurant,
                    n.version_number AS snapshot_version,
                    n.serving_amount AS snapshot_serving_amount,
                    n.serving_unit AS snapshot_serving_unit,

@@ -166,6 +166,59 @@ def find_recent_duplicate_entry(
     return None
 
 
+QUICK_CALORIE_SOURCE = "quick_calorie_diary_only"
+QUICK_CALORIE_KEY = "internal:quick-calorie-diary-only:v1"
+
+
+def add_quick_calorie_entry(*, entry_date, meal_category, name, calories, protein_g=None):
+    """Atomically create a diary-only snapshot; never expose a reusable Food."""
+    day = normalize_date(entry_date)
+    meal = normalize_meal_category(meal_category)
+    label = " ".join(str(name or "").split())
+    if not label or len(label)>120:
+        raise ValueError("Enter a name up to 120 characters.")
+    try:
+        calories=float(calories)
+        protein_g=None if protein_g is None else float(protein_g)
+    except (TypeError,ValueError,OverflowError):
+        raise ValueError("Enter valid nutrition numbers.") from None
+    if not math.isfinite(calories) or not 0<=calories<=100000:
+        raise ValueError("Calories must be between 0 and 100000.")
+    if protein_g is not None and (not math.isfinite(protein_g) or not 0<=protein_g<=10000):
+        raise ValueError("Protein must be between 0 and 10000 grams.")
+    initialize_database()
+    timestamp=current_timestamp()
+    with get_connection(DATABASE_PATH) as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        anchor=connection.execute("SELECT * FROM foods WHERE search_key=?",(QUICK_CALORIE_KEY,)).fetchone()
+        if anchor is None:
+            food_id=connection.execute("""
+                INSERT INTO foods (search_key,canonical_name,food_type,serving_description,serving_amount,
+                    serving_unit,verification_status,verification_source,created_at,updated_at)
+                VALUES (?, 'Internal quick calorie diary', 'food', 'Internal diary snapshot', 1,
+                    'diary entry','unverified',?,?,?)
+                """,(QUICK_CALORIE_KEY,QUICK_CALORIE_SOURCE,timestamp,timestamp)).lastrowid
+        else:
+            if anchor["verification_source"]!=QUICK_CALORIE_SOURCE or anchor["active_nutrition_version_id"] is not None:
+                raise RuntimeError("Internal quick entry anchor is unavailable.")
+            food_id=int(anchor["food_id"])
+        version=connection.execute("SELECT COALESCE(MAX(version_number),0)+1 FROM nutrition_versions WHERE food_id=?",
+                                   (food_id,)).fetchone()[0]
+        version_id=connection.execute("""
+            INSERT INTO nutrition_versions (food_id,version_number,calories,protein_g,serving_amount,serving_unit,
+                verification_status,verification_source,source_item_id,created_at)
+            VALUES (?,?,?,?,1,'diary entry','estimated',?,?,?)
+            """,(food_id,version,calories,protein_g,QUICK_CALORIE_SOURCE,label,timestamp)).lastrowid
+        entry_id=connection.execute("""
+            INSERT INTO food_entries (entry_date,meal_category,food_id,nutrition_version_id,quantity,
+                original_text,logging_source,quantity_is_estimated,user_confirmed,calories,protein_g,
+                created_at,updated_at)
+            VALUES (?,?,?,?,1,'Confirmed quick estimated calorie entry','manual',0,1,?,?,?,?)
+            """,(day,meal,food_id,version_id,calories,protein_g,timestamp,timestamp)).lastrowid
+        connection.commit()
+    return int(entry_id)
+
+
 def add_food_entry(
     *,
     entry_date: date | str,
@@ -194,6 +247,8 @@ def add_food_entry(
 
     if food is None:
         raise ValueError(f"Food not found: {food_id}")
+    if food.get("verification_source")==QUICK_CALORIE_SOURCE:
+        raise ValueError("Use quick calorie entry to create a new diary estimate.")
 
     if nutrition_version_id is None:
         nutrition = get_active_nutrition(food_id)
@@ -341,7 +396,7 @@ def add_food_batch(
                 JOIN nutrition_versions n ON n.nutrition_version_id = f.active_nutrition_version_id
                     AND n.food_id = f.food_id
                 WHERE f.food_id = ? AND f.active_nutrition_version_id = ?
-                  AND COALESCE(f.verification_source, '') != 'archived_user_food'
+                  AND COALESCE(f.verification_source, '') NOT IN ('archived_user_food','quick_calorie_diary_only')
                   AND NOT EXISTS (SELECT 1 FROM food_consolidations c WHERE c.duplicate_food_id = f.food_id)""",
                 (food_id, version_id),
             ).fetchone()
@@ -384,7 +439,7 @@ def recent_food_ids(*, entry_date: date | str, meal_category: str) -> list[int]:
                JOIN foods f ON f.food_id = COALESCE(c.primary_food_id, e.food_id)
                JOIN nutrition_versions n ON n.nutrition_version_id = f.active_nutrition_version_id
                WHERE e.entry_date BETWEEN ? AND ?
-                 AND COALESCE(f.verification_source, '') != 'archived_user_food'
+                 AND COALESCE(f.verification_source, '') NOT IN ('archived_user_food','quick_calorie_diary_only')
                  AND n.calories IS NOT NULL
                GROUP BY f.food_id
                ORDER BY matching_meal DESC, last_day DESC, uses DESC, f.food_id LIMIT 30""",
@@ -406,13 +461,15 @@ def list_food_entries(
     query = """
         SELECT
             food_entries.*,
-            foods.canonical_name,
+            CASE WHEN foods.verification_source='quick_calorie_diary_only' THEN nutrition_versions.source_item_id ELSE foods.canonical_name END AS canonical_name,
+            (foods.verification_source='quick_calorie_diary_only') AS is_quick_calorie,
             foods.brand,
             foods.restaurant,
             foods.serving_description
         FROM food_entries
         JOIN foods
           ON foods.food_id = food_entries.food_id
+        LEFT JOIN nutrition_versions ON nutrition_versions.nutrition_version_id=food_entries.nutrition_version_id AND nutrition_versions.food_id=food_entries.food_id
         WHERE food_entries.entry_date = ?
     """
     parameters: list[Any] = [normalized_date]
@@ -576,13 +633,15 @@ def copy_food_entries_to_date(
             f"""
             SELECT
                 food_entries.*,
-                foods.canonical_name,
+                CASE WHEN foods.verification_source='quick_calorie_diary_only' THEN nutrition_versions.source_item_id ELSE foods.canonical_name END AS canonical_name,
+                (foods.verification_source='quick_calorie_diary_only') AS is_quick_calorie,
                 foods.brand,
                 foods.restaurant,
                 foods.serving_description
             FROM food_entries
             JOIN foods
               ON foods.food_id = food_entries.food_id
+            LEFT JOIN nutrition_versions ON nutrition_versions.nutrition_version_id=food_entries.nutrition_version_id AND nutrition_versions.food_id=food_entries.food_id
             WHERE food_entries.food_entry_id IN ({id_placeholders})
             ORDER BY food_entries.food_entry_id
             """,
@@ -629,6 +688,9 @@ def save_food_favorite(
     """Save a library food and portion without creating a ledger entry."""
     initialize_database()
     future_food_id = active_food_id(food_id)
+    food=get_food(future_food_id)
+    if food and food.get("verification_source")==QUICK_CALORIE_SOURCE:
+        raise ValueError("Quick calorie estimates are diary-only and cannot be saved as favorites.")
     category = normalize_meal_category(meal_category)
     timestamp = current_timestamp()
     with get_connection(DATABASE_PATH) as connection:

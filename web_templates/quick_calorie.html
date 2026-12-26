@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% block content %}
+<a class="back" href="{{ url_for('batch_add',day=day,meal=meal) }}">← Back to log food</a>
+<h1>Quick calorie entry</h1><p>{{ day.strftime('%A, %B %d, %Y') }} · {{ 'Snack' if meal=='afternoon snack' else meal.title() }}</p>
+<p>Log an approximate calorie total without creating a reusable Food Library item.</p>
+<form class="card" method="post"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="action" value="{{ action }}"><input type="hidden" name="day" value="{{ day }}"><label>Meal<select name="meal">{% for m in meals %}<option value="{{ m }}" {% if m==meal %}selected{% endif %}>{{ m.title() }}</option>{% endfor %}</select></label>
+<label>Food or meal name<input name="name" maxlength="120" placeholder="e.g. Restaurant lunch" required></label>
+<label>Estimated calories (kcal)<input type="number" name="calories" min="0" max="100000" step="any" required inputmode="decimal"></label>
+<label>Protein if known (g, optional)<input type="number" name="protein" min="0" max="10000" step="any" inputmode="decimal"></label>
+<p class="muted">Leave protein blank if unknown. All other nutrients stay unrecorded.</p>
+<button class="primary">Review estimate</button></form>
+{% endblock %}

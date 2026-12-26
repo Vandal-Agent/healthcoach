@@ -1,0 +1,45 @@
+{% if not food_available %}<p class="notice warning">Food Ledger unavailable. No calorie or protein totals were assumed.</p>{% endif %}
+<p class="muted">Blank dates mean no usable reading, not zero. Calories and protein are known logged totals only. Partial or low-calorie logs may not represent everything you ate.</p>
+{% for card in charts %}
+<section class="card progress-chart" data-metric="{{ card.key }}">
+  <h3>{{ card.label }}{% if card.unit %} ({{ card.unit }}){% endif %}</h3>
+  <p class="muted">{{ card.count }} of {{ days }} days recorded</p>
+  {% if card.chart %}
+  <svg viewBox="0 0 360 143" width="100%" role="img" aria-label="{{ card.label }} across {{ days }} completed days. Exact recorded data is available in the daily table below.">
+    <line x1="48" y1="12" x2="340" y2="12" stroke="#dce7df"/>
+    <line x1="48" y1="116" x2="340" y2="116" stroke="#dce7df"/>
+    <text x="2" y="15" font-size="10" fill="#526c61">{{ card.chart.high }}</text>
+    <text x="2" y="119" font-size="10" fill="#526c61">{{ card.chart.low }}</text>
+    {% if card.key=='weight' %}
+      {% for segment in card.chart.segments %}<polyline points="{{ segment }}" stroke="#22694f" stroke-width="2" fill="none" stroke-dasharray="4 3"/>{% endfor %}
+      {% for p in card.chart.trend %}<rect x="{{ p.x - 2 }}" y="{{ p.y - 2 }}" width="4" height="4" fill="#22694f" data-weight-trend-day="{{ p.day.isoformat() }}"><title>{{ p.day }} · 7-day mean {{ format_metric(p.value,'weight','lb') }}</title></rect>{% endfor %}
+      {% for p in card.chart.points %}<circle cx="{{ p.x }}" cy="{{ p.y }}" r="3" fill="#123c33" data-weight-day="{{ p.day.isoformat() }}"><title>{{ p.day }} · {{ format_metric(p.value,'weight','lb') }}</title></circle>{% endfor %}
+    {% else %}
+      {% for p in card.chart.points %}
+        {% set color = '#a06400' if p.partial else '#22694f' %}
+        {% if p.height > 1 %}
+          <rect x="{{ p.x-p.width/2 }}" y="{{ p.y }}" width="{{ p.width }}" height="{{ p.height }}" fill="{{ color }}"{% if p.partial %} stroke="#674500" stroke-dasharray="2 2"{% endif %}><title>{{ p.day }} · {{ format_metric(p.value,card.key,card.unit if card.key!='sleep_hours' else '') }}{% if p.partial %} · May be incomplete{% endif %}</title></rect>
+        {% else %}
+          <circle cx="{{ p.x }}" cy="{{ p.y }}" r="2" fill="{{ color }}"><title>{{ p.day }} · {{ format_metric(p.value,card.key,card.unit if card.key!='sleep_hours' else '') }}{% if p.partial %} · May be incomplete{% endif %}</title></circle>
+        {% endif %}
+      {% endfor %}
+    {% endif %}
+    <text x="48" y="137" font-size="11" fill="#526c61">{{ start.strftime('%b %d') }}</text>
+    <text x="340" y="137" text-anchor="end" font-size="11" fill="#526c61">{{ end.strftime('%b %d') }}</text>
+  </svg>
+  {% if card.key=='weight' %}
+  <p class="muted">● Actual weights · ■ Dashed trend: trailing 7 calendar days, at least 3 recorded weights within this report. Trend shown only on measured days; gaps are not filled.</p>
+  {% if not card.chart.trend %}<p class="muted">Not enough nearby weigh-ins for the trend yet.</p>{% endif %}
+  {% elif card.key in ['dietary_cals','protein'] %}<small class="muted">Amber/dashed bars indicate a nutrient gap or possible incomplete food logging. Review threshold: {{ format_metric(review_threshold,'dietary_cals','kcal') }} logged, not a prescribed calorie target.</small>{% endif %}
+  {% else %}<p>No recorded values in this period.</p>{% endif %}
+</section>
+{% endfor %}
+<details class="card"><summary>Show daily recorded values</summary>
+  <div class="progress-table-wrap"><table class="progress-table">
+    <caption>Completed dates, with actual daily readings and food log status.</caption>
+    <thead><tr><th scope="col">Date</th><th scope="col">Weight</th><th scope="col">Calories</th><th scope="col">Protein</th><th scope="col">Steps</th><th scope="col">Sleep</th><th scope="col">Food log status</th></tr></thead>
+    <tbody>{% for r in records|reverse %}
+      <tr data-day="{{ r.day.isoformat() }}"><th scope="row"><a href="{{ url_for('home',day=r.day.isoformat()) }}">{{ r.day.strftime('%b %d') }}</a></th><td>{{ format_metric(r.weight,'weight','lb') }}</td><td>{{ format_metric(r.dietary_cals,'dietary_cals','kcal') }}</td><td>{{ format_metric(r.protein,'protein','g') }}</td><td>{{ format_metric(r.steps,'steps') }}</td><td>{{ format_metric(r.sleep_hours,'sleep_hours') }}</td><td>{{ r.food_status }}{% if r.food_flags %} · {{ r.food_flags|join(' · ') }}{% endif %}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+</details>

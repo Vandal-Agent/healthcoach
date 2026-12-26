@@ -12,7 +12,7 @@ from food import database, finder, ledger, library, pantry, goals
 with patch("logging.basicConfig"):
     import app as bot_app
 import private_web
-from private_web_reports import make_reports_reader
+from private_web_reports import make_reports_reader, read_food_days
 
 
 class WebReportTests(TestCase):
@@ -202,3 +202,97 @@ class WebReportTests(TestCase):
         self.assertIn(b"2 of 7",card)
         self.assertIn(b"120/80 mmHg",card)
         self.assertNotIn(b"155/95",card)
+
+    def test_progress_periods_single_read_and_exact_completed_dates(self):
+        self.login()
+        self.bot.build_completed_day_report_data=Mock(wraps=bot_app.build_completed_day_report_data)
+        for days,start in [(7,"2026-12-17"),(30,"2026-11-24"),(90,"2026-09-25")]:
+            self.sheet.reset_mock()
+            self.bot.build_completed_day_report_data.reset_mock()
+            with patch("private_web_reports.read_food_days",wraps=read_food_days) as food_read:
+                response=self.client.get(f"/reports?view=progress&days={days}")
+            food_read.assert_called_once_with(date.fromisoformat(start),date(2026,12,23))
+            self.assertEqual(response.status_code,200)
+            self.sheet.assert_called_once_with(reference_date=date(2026,12,23),days_back=days-1)
+            builders=self.bot.build_completed_day_report_data.call_args_list
+            self.assertEqual([call.kwargs["days"] for call in builders], [30,30,30] if days==90 else [days])
+            self.assertIn(f'data-day="{start}"'.encode(),response.data)
+            self.assertIn(b'data-day="2026-12-23"',response.data)
+            self.assertNotIn(b'data-day="2026-12-24"',response.data)
+            self.assertEqual(response.data.count(b'data-day="'),days)
+            self.assertEqual(response.data.count(b'<svg '),5)
+            self.assertIn(b"Today is excluded",response.data)
+            self.assertEqual(b"260 lb" in response.data, days==90)
+        self.assertEqual(self.client.get("/reports?view=progress&days=91").status_code,400)
+        self.assertIn(b"Progress charts",self.client.get("/reports").data)
+
+    def test_progress_exact_points_gaps_partial_zero_and_food_snapshot(self):
+        self.login()
+        self.rows.extend([
+            self.row("12/18/2026 06:00 AM",weight="245"),
+            self.row("12/19/2026 06:00 AM",weight="246"),
+            self.row("12/19/2026 07:00 AM",weight="inf"),
+            self.row("12/21/2026 06:00 AM",weight="999"),
+        ])
+        self.make_entry("Unknown calories",date(2026,12,23),None,5)
+        self.make_entry("True zero",date(2026,12,19),0,0)
+        response=self.client.get("/reports?view=progress&days=7")
+        self.assertEqual(response.status_code,200)
+        self.assertIn(b"1800 kcal",response.data.replace(b",",b""))
+        self.assertIn(b"140 g",response.data)
+        self.assertNotIn(b"99,999",response.data)
+        self.assertIn(b"Calories incomplete",response.data)
+        self.assertIn(b"Protein incomplete",response.data)
+        self.assertIn(b"Food log may be incomplete",response.data)
+        self.assertIn(b"No food logged",response.data)
+        self.assertIn(b'data-weight-trend-day="2026-12-20"',response.data)
+        self.assertNotIn(b'data-weight-trend-day="2026-12-21"',response.data)
+        self.assertNotIn(b'data-weight-trend-day="2026-12-22"',response.data)
+        self.assertIn(b'data-weight-trend-day="2026-12-23"',response.data)
+        self.assertIn(b"245 lb",response.data)
+        self.assertNotIn(b"999 lb",response.data)
+        self.assertNotIn(b"241 lb",response.data)
+        self.assertNotIn(b"239 lb",response.data)
+        self.assertIn(b"0 kcal",response.data)
+        self.assertIn(b"0 g",response.data)
+        self.assertIn(b"Not recorded",response.data)
+        day22=re.search(rb'<tr data-day="2026-12-22">.*?</tr>',response.data,re.S)[0]
+        self.assertIn(b'<td>0</td><td>Not recorded</td>',day22)
+        self.assertIn(b'7-day mean 245 lb',response.data)
+        self.assertIn(b'7-day mean 243.8 lb',response.data)
+        # No trend segment connects the gap in the measurement dates.
+        self.assertNotIn(b'<polyline',response.data)
+
+    def test_progress_empty_unavailable_sources_and_finite_coordinates(self):
+        self.login()
+        self.sheet.side_effect=RuntimeError("sensitive read failure")
+        with patch("private_web_reports.read_food_days",side_effect=RuntimeError("private database error")):
+            response=self.client.get("/reports?view=progress&days=90")
+        self.assertEqual(response.status_code,200)
+        self.assertIn(b"Food Ledger unavailable",response.data)
+        self.assertIn(b"Health Tracker is unavailable",response.data)
+        self.assertIn(b"No recorded values",response.data)
+        self.assertNotIn(b"<svg ",response.data)
+        self.assertNotIn(b"sensitive read failure",response.data)
+        self.assertNotIn(b"private database error",response.data)
+        self.sheet.side_effect=lambda **kw:[self.row("12/20/2026 06:00 AM",steps="1e308")]
+        response=self.client.get("/reports?view=progress&days=7")
+        self.assertEqual(response.status_code,200)
+        self.assertNotRegex(response.data,rb'(?:x|y|cx|cy|width|height)="(?:nan|inf|-inf)"')
+
+    def test_progress_weight_trend_line_only_adjacent_observed_days(self):
+        self.login()
+        self.rows.extend([
+            self.row("12/18/2026 06:00 AM",weight="245"),
+            self.row("12/19/2026 06:00 AM",weight="246"),
+            self.row("12/21/2026 06:00 AM",weight="243"),
+        ])
+        response=self.client.get("/reports?view=progress&days=7")
+        self.assertEqual(response.status_code,200)
+        # A line from Dec 20 to Dec 21, but no line across missing Dec 22.
+        segments=re.findall(rb'<polyline points="([^"]+)"',response.data)
+        self.assertEqual(len(segments),1)
+        self.assertEqual(len(segments[0].split()),2)
+        self.assertIn(b'data-weight-trend-day="2026-12-21"',response.data)
+        self.assertNotIn(b'data-weight-trend-day="2026-12-22"',response.data)
+        self.assertIn(b'7-day mean 244.5 lb',response.data)

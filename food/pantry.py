@@ -153,7 +153,7 @@ def add_pantry_item(
     with get_connection(DATABASE_PATH) as connection:
         if food_id is not None:
             food = connection.execute(
-                "SELECT food_id FROM foods WHERE food_id = ?",
+                "SELECT food_id FROM foods WHERE food_id = ? AND COALESCE(verification_source, '') != 'quick_calorie_diary_only'",
                 (int(food_id),),
             ).fetchone()
             if food is None:

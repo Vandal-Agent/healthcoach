@@ -70,6 +70,7 @@ def find_food(
                     matched_foods.food_id
               )
             WHERE lower(matched_foods.canonical_name) = lower(?)
+              AND COALESCE(matched_foods.verification_source,'') != 'quick_calorie_diary_only'
               AND lower(matched_foods.serving_description) = lower(?)
               AND (
                     matched_foods.brand = ?
