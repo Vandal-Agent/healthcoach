@@ -3,23 +3,11 @@ from datetime import date, timedelta
 
 from flask import abort, flash, redirect, render_template, request, url_for
 
-from food.daily_score import daily_score, leaderboard_summary
+from food.daily_score import leaderboard_summary
 from food.daily_coaching import number
 from food.daily_workouts import workout_for_day, read_workout_completions, set_workout_completion
-from food.day_reviews import read_reviewed_food_days
-
-SCORE_START = date(2026, 12, 26)
-RECORD_DAYS = 90
-
-
-def _score(entries, readings, completion, available):
-    score = daily_score(entries, readings, bool(completion))
-    if not available:
-        workout = next(part for part in score["parts"] if part["label"] == "Workout / recovery")
-        workout.update(points=None, detail="Pending: workout records unavailable.")
-        score["complete"] = False
-    return score
-
+from food.game_history import SCORE_START, score_with_state, build_game_history
+from food.score_targets import load_targets_for_day, validate_targets, save_targets
 
 def game_state(day, current, entries, readings, writable, issue):
     if day < SCORE_START:
@@ -29,15 +17,13 @@ def game_state(day, current, entries, readings, writable, issue):
         completion = read_workout_completions(day, day).get(day)
     except Exception:
         available, completion = False, None
+    try:
+        targets = load_targets_for_day(day)
+    except Exception:
+        targets = None
     return {"workout": workout_for_day(day), "completion": completion,
-            "available": available, "score": _score(entries, readings, completion, available),
+            "available": available, "score": score_with_state(entries, readings, completion, available, targets),
             "action": issue(("workout", str(day), completion)) if writable and available and day == current else None}
-
-
-def _normalize(metrics):
-    return {"steps": metrics.get("steps"), "sleep_hours": metrics.get("sleep_hours"),
-            "active_cals": metrics.get("active_calories"), "total_cals": metrics.get("total_burn"),
-            "exercise_minutes": metrics.get("exercise_minutes"), "sleep_score": metrics.get("sleep_score")}
 
 
 def register_game_routes(app, *, today, selected_day, reader, writable, issue, consume, mutation_lock):
@@ -69,36 +55,12 @@ def register_game_routes(app, *, today, selected_day, reader, writable, issue, c
     @app.get("/leaderboard")
     def leaderboard():
         current = today()
-        end = current - timedelta(days=1)
-        start = end - timedelta(days=RECORD_DAYS-1)
-        report = {}
-        if reader is not None:
-            try:
-                report = reader(current, "progress", RECORD_DAYS) or {}
-            except Exception:
-                pass
-        health_available = bool(report.get("sheet_available"))
-        records = (report.get("completed") or {}).get("records_by_date") or {}
-        try:
-            food, _ = read_reviewed_food_days(start, end)
-            food_available = True
-        except Exception:
-            food, food_available = {}, False
-        try:
-            completions = read_workout_completions(start, end)
-            workout_available = True
-        except Exception:
-            completions, workout_available = {}, False
-        rows = []
-        for offset in range(RECORD_DAYS):
-            day = end - timedelta(days=offset)
-            readings = _normalize(records.get(day) or records.get(str(day)) or {}) if health_available else {}
-            completion = completions.get(day)
-            score = _score(food.get(day, []), readings, completion, workout_available)
-            if day < SCORE_START or not food_available or not health_available:
-                score["complete"] = False
-            rows.append({"day": day, "readings": readings, "score": score, "completion": completion,
-                         "scoring_started": day >= SCORE_START})
+        history = build_game_history(current,reader)
+        rows, start, end = history["rows"], history["start"], history["end"]
+        health_available = history["health_available"]
+        food_available = history["food_available"]
+        workout_available = history["workout_available"]
+        targets_available = history["targets_available"]
         summary = leaderboard_summary(rows)
         weekly = rows[:7]
         streak = 0
@@ -112,10 +74,45 @@ def register_game_routes(app, *, today, selected_day, reader, writable, issue, c
             step_run = step_run + 1 if row["score"]["step_goal_met"] else 0
             longest_steps = max(longest_steps,step_run)
         return render_template("leaderboard.html", current=current, start=start, end=end,
-            longest_steps=longest_steps if any(number(r["readings"].get("steps")) is not None for r in rows) else None,
-            weekly_logged=sum(bool(food.get(r["day"])) for r in weekly) if food_available else None,
+            longest_steps=longest_steps if targets_available and any(number(r["readings"].get("steps")) is not None for r in rows) else None,
+            weekly_logged=sum(r["food_logged"] for r in weekly) if food_available else None,
             summary=summary, weekly=weekly, streak=streak if workout_available else None, health_available=health_available,
-            food_available=food_available, workout_available=workout_available,
-            weekly_protein=sum(r["score"]["protein_goal_met"] for r in weekly if r["scoring_started"]) if food_available else None,
-            weekly_steps=sum(r["score"]["step_goal_met"] for r in weekly if r["scoring_started"]) if health_available else None,
+            food_available=food_available, workout_available=workout_available, targets_available=targets_available,
+            weekly_protein=sum(r["score"]["protein_goal_met"] for r in weekly if r["scoring_started"]) if food_available and targets_available else None,
+            weekly_steps=sum(r["score"]["step_goal_met"] for r in weekly if r["scoring_started"]) if health_available and targets_available else None,
             weekly_workouts=sum(bool(r["completion"]) for r in weekly if r["scoring_started"]) if workout_available else None)
+
+    @app.route("/score-settings",methods=["GET","POST"])
+    def score_settings():
+        current = today()
+        effective = current+timedelta(days=1)
+        if request.method == "POST":
+            if not writable:
+                abort(403,"Scoring settings are read-only.")
+            if request.form.get("day") != str(effective):
+                abort(400,"Scoring settings take effect tomorrow. Reopen the page.")
+            try:
+                new = validate_targets({key:request.form.get(key) for key in ("protein","steps","sleep")})
+            except ValueError as exc:
+                abort(400,str(exc))
+        with mutation_lock:
+            try:
+                current_targets = load_targets_for_day(current)
+                tomorrow_targets = load_targets_for_day(effective)
+            except Exception:
+                abort(503,"Scoring settings are unavailable.")
+            binding = ("score-settings",str(effective),tuple(tomorrow_targets[key] for key in ("protein","steps","sleep")))
+            if request.method == "POST":
+                consume(binding)
+                if today() != current:
+                    abort(409,"The day changed. Reopen the page.")
+                try:
+                    save_targets(effective_day=effective,targets=new,expected=tomorrow_targets,today=current)
+                except ValueError as exc:
+                    abort(409,str(exc))
+                except Exception:
+                    abort(503,"Could not save scoring references.")
+                flash(f"Scoring references saved for {effective}. Health and nutrition goals are unchanged.","success")
+                return redirect(url_for("score_settings"),code=303)
+            return render_template("score_settings.html",current=current,effective=effective,
+                current_targets=current_targets,targets=tomorrow_targets,action=issue(binding) if writable else None)

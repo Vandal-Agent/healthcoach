@@ -2,7 +2,7 @@
 <a class="back" href="{{ url_for('home') }}">← Today</a>
 <p class="eyebrow">PERSONAL RECORDS</p><h1>Personal leaderboard</h1>
 <p class="muted">Your results only. Previous 90 completed days ({{ start }} – {{ end }}); today is excluded. Score rankings begin December 26, 2026.</p>
-{% if not health_available or not food_available or not workout_available %}<p class="notice warning">Some records are unavailable; incomplete scores aren't ranked.</p>{% endif %}
+{% if not health_available or not food_available or not workout_available or not targets_available %}<p class="notice warning">Some records are unavailable; incomplete scores aren't ranked.</p>{% endif %}
 <section class="card"><h2>Last 7 completed days</h2>
 <div class="game-stats"><div><small>Average points</small><strong>{{ fmt(summary.weekly_average) if summary.weekly_average is not none else '—' }}</strong><small>{{ summary.weekly_count }} of 7 scores eligible</small></div><div><small>Workout streak</small><strong>{{ streak ~ " days" if streak is not none else "Unavailable" }}</strong></div></div>
 <p class="muted">{{ fmt(weekly_steps) }} step goals · {{ fmt(weekly_protein) }} protein goals · {{ fmt(weekly_workouts) }} workout/recovery check-offs · {{ fmt(weekly_logged) }} food logging days</p>
@@ -10,9 +10,9 @@
 </section>
 <section class="card"><h2>Best days</h2>
 {% for row in summary.best_days %}<div class="row food"><a href="{{ url_for('home',day=row.day) }}">{{ row.day.strftime('%b %d, %Y') }}</a><strong>{{ row.score.total }} / 100</strong></div>{% else %}<p>Not enough completed scores yet.</p>{% endfor %}
-<p class="muted">Only days with all score components recorded are ranked. Points reward logging and goals, never lower calorie intake or extra calorie burn.</p>
+<p><a class="quiet" href="{{ url_for('score_settings') }}">Scoring settings</a></p><p class="muted">Only days with all score components recorded are ranked. Points reward logging and goals, never lower calorie intake or extra calorie burn.</p>
 </section>
-<section class="card"><h2>Activity records</h2><div class="row food"><div><b>Longest step-goal streak</b><small>12,000-step scoring reference</small></div><strong>{{ longest_steps ~ " days" if longest_steps is not none else "Step streak unavailable" }}</strong></div>
+<section class="card"><h2>Activity records</h2><div class="row food"><div><b>Longest step-goal streak</b><small>Day-specific step scoring reference</small></div><strong>{{ longest_steps ~ " days" if longest_steps is not none else "Step streak unavailable" }}</strong></div>
 {% for record in summary.records %}<div class="row food"><div><b>{{ record.label }}</b><small>{{ record.day.strftime('%b %d, %Y') }}</small></div><strong>{{ fmt(record.value) }} {{ record.unit }}</strong></div>{% else %}<p>No valid activity readings yet.</p>{% endfor %}
 <p class="muted">These are descriptive watch estimates, not competition points or exercise targets. Apple sleep score is not included unless recorded. Sleep amount and sleep score are different.</p>
 </section>

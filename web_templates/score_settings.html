@@ -1,0 +1,13 @@
+{% extends "base.html" %}{% block content %}
+<a class="back" href="{{ url_for('leaderboard') }}">← Leaderboard</a>
+<p class="eyebrow">DAILY CHALLENGE</p><h1>Scoring settings</h1>
+<p>Set your personal scoring references. Changes start tomorrow ({{ effective }}) and never change earlier day's points, nutrition goals or health records.</p>
+<section class="card"><h2>Today's references</h2><p>{{ fmt(current_targets.protein) }}g protein · {{ fmt(current_targets.steps) }} steps · {{ fmt(current_targets.sleep) }}h sleep</p></section>
+<section class="card"><h2>Starting {{ effective }}</h2>
+{% if action %}<form method="post" action="{{ url_for('score_settings') }}"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="action" value="{{ action }}"><input type="hidden" name="day" value="{{ effective }}">
+<label>Protein (g) · 20 points<input type="number" name="protein" min="30" max="250" step="any" required value="{{ targets.protein }}"></label>
+<label>Steps · 20 points<input type="number" name="steps" min="1000" max="20000" step="1" required value="{{ targets.steps }}"></label>
+<label>Sleep (hours) · 15 points<input type="number" name="sleep" min="6" max="10" step=".5" required value="{{ targets.sleep }}"></label>
+<button class="primary">Save for tomorrow</button></form>{% else %}<p>{{ fmt(targets.protein) }}g protein · {{ fmt(targets.steps) }} steps · {{ fmt(targets.sleep) }}h sleep</p><p class="muted">Settings are read-only.</p>{% endif %}
+<p class="muted">These are game references, not medical recommendations. Partial progress earns points, and exceeding the reference never earns extra points. Food logging (25) and workout/recovery (20) stay unchanged.</p></section>
+{% endblock %}

@@ -2,10 +2,11 @@
 from datetime import timedelta
 
 from food.daily_coaching import fmt, number
+from food.score_targets import DEFAULT_TARGETS, validate_targets
 
-PROTEIN_REFERENCE = 130
-STEPS_REFERENCE = 12000
-SLEEP_REFERENCE = 7
+PROTEIN_REFERENCE = DEFAULT_TARGETS["protein"]
+STEPS_REFERENCE = DEFAULT_TARGETS["steps"]
+SLEEP_REFERENCE = DEFAULT_TARGETS["sleep"]
 
 _MEAL_GROUPS = {
     "breakfast": "breakfast",
@@ -36,8 +37,10 @@ def _sleep_hours(value):
     return hours if hours is not None and 0 < hours <= 24 else None
 
 
-def daily_score(entries, readings, workout_completed: bool) -> dict:
+def daily_score(entries, readings, workout_completed: bool, *, targets=None) -> dict:
     """Score recorded habits, not calorie intake, burn, or inferred diary completeness."""
+    targets = dict(DEFAULT_TARGETS) if targets is None else validate_targets(targets)
+    protein_reference, steps_reference, sleep_reference = (targets[key] for key in ("protein", "steps", "sleep"))
     entries = list(entries or [])
     readings = readings or {}
     groups = {
@@ -55,31 +58,32 @@ def daily_score(entries, readings, workout_completed: bool) -> dict:
     # Ignore unknown amounts only for scoring eligibility, not as zero grams.
     protein = sum(proteins) if proteins and all(value is not None for value in proteins) else None
     if protein is not None:
-        protein_detail = f"{fmt(protein)}g logged / {PROTEIN_REFERENCE}g scoring reference."
+        protein_detail = f"{fmt(protein)}g logged / {protein_reference}g scoring reference."
     else:
-        protein_detail = f"Pending: no food or incomplete protein data. Reference: {PROTEIN_REFERENCE}g."
+        protein_detail = f"Pending: no food or incomplete protein data. Reference: {protein_reference}g."
 
     steps = number(readings.get("steps"))
     sleep = _sleep_hours(readings.get("sleep_hours"))
     parts = [
         _part("Food logging", logging_points, 25, logging_detail),
-        _part("Protein", _proportional(protein, PROTEIN_REFERENCE, 20), 20, protein_detail),
-        _part("Steps", _proportional(steps, STEPS_REFERENCE, 20), 20,
-              f"{fmt(steps)} / {STEPS_REFERENCE:,} steps scoring reference."
-              if steps is not None else f"Pending: no recorded steps. Reference: {STEPS_REFERENCE:,} steps."),
+        _part("Protein", _proportional(protein, protein_reference, 20), 20, protein_detail),
+        _part("Steps", _proportional(steps, steps_reference, 20), 20,
+              f"{fmt(steps)} / {steps_reference:,} steps scoring reference."
+              if steps is not None else f"Pending: no recorded steps. Reference: {steps_reference:,} steps."),
         _part("Workout / recovery", 20 if workout_completed else 0, 20,
               "Workout or planned recovery completed." if workout_completed else
               "Workout or planned recovery not marked complete."),
-        _part("Sleep", _proportional(sleep, SLEEP_REFERENCE, 15), 15,
-              f"{fmt(sleep)}h / {SLEEP_REFERENCE}h scoring reference."
-              if sleep is not None else f"Pending: no valid sleep reading. Reference: {SLEEP_REFERENCE}h."),
+        _part("Sleep", _proportional(sleep, sleep_reference, 15), 15,
+              f"{fmt(sleep)}h / {sleep_reference}h scoring reference."
+              if sleep is not None else f"Pending: no valid sleep reading. Reference: {sleep_reference}h."),
     ]
     return {
+        "targets": targets,
         "parts": parts,
         "total": sum(part["points"] for part in parts if part["points"] is not None),
         "complete": all(part["points"] is not None for part in parts),
-        "protein_goal_met": protein is not None and protein >= PROTEIN_REFERENCE,
-        "step_goal_met": steps is not None and steps >= STEPS_REFERENCE,
+        "protein_goal_met": protein is not None and protein >= protein_reference,
+        "step_goal_met": steps is not None and steps >= steps_reference,
     }
 
 

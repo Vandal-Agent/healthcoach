@@ -2994,12 +2994,37 @@ def handle_morning_food_review_callback(callback):
     )
 
 
+def build_morning_game_recap(today_date):
+    from food.game_history import SCORE_START, build_game_history
+    from food.daily_game_recap import format_game_recap
+    if today_date < SCORE_START:
+        return ""
+    try:
+        import sys
+        from private_web_reports import make_reports_reader
+        history = build_game_history(today_date, make_reports_reader(sys.modules[__name__]))
+        return format_game_recap(today=today_date, rows=history["rows"])
+    except Exception:
+        logging.warning("Daily game history unavailable for morning recap")
+        return format_game_recap(today=today_date, rows=[])
+
+
 def send_food_coaching_for_yesterday():
     today_date = datetime.now(PACIFIC_TZ).date()
     yesterday_date = today_date - timedelta(days=1)
+    recap = build_morning_game_recap(today_date)
 
-    entries = list_food_entries(entry_date=yesterday_date)
-    totals = get_daily_totals(yesterday_date)
+    def with_recap(message):
+        return f"{message}\n\n{recap}" if recap else message
+
+    try:
+        entries = list_food_entries(entry_date=yesterday_date)
+        totals = get_daily_totals(yesterday_date)
+    except Exception:
+        if not recap:
+            raise
+        logging.warning("Food Ledger unavailable for morning coaching")
+        return send_telegram_msg(with_recap("Food coaching is unavailable today."))
     needs_review = totals.get("calories", 0) < MORNING_FOOD_REVIEW_THRESHOLD
     if needs_review:
         try:
@@ -3008,17 +3033,21 @@ def send_food_coaching_for_yesterday():
             logging.warning("Previous-day wearable metrics unavailable for food review")
             yesterday = None
         if not yesterday:
-            return send_morning_food_review(yesterday_date, totals=totals)
+            return send_morning_food_review(yesterday_date, coaching=recap or None, totals=totals)
     else:
-        yesterday = row_to_metrics(get_row_for_date(yesterday_date))
+        try:
+            yesterday = row_to_metrics(get_row_for_date(yesterday_date))
+        except Exception:
+            if not recap:
+                raise
+            yesterday = None
         if not yesterday:
             logging.info("Skipping food coaching: no yesterday row found")
-            return False
-    food_data = build_food_ledger_coaching_data(entries, totals)
-    if needs_review:
-        food_data["food_data_complete"] = False
-
+            return send_telegram_msg(with_recap("Food coaching is unavailable today.")) if recap else False
     try:
+        food_data = build_food_ledger_coaching_data(entries, totals)
+        if needs_review:
+            food_data["food_data_complete"] = False
         today_row = get_row_for_date(today_date)
         today_metrics = row_to_metrics(today_row)
         recent_weight_avg = get_recent_average_weight(today_date)
@@ -3040,16 +3069,16 @@ def send_food_coaching_for_yesterday():
             food_data=food_data,
         )
         if needs_review:
-            return send_morning_food_review(yesterday_date, coaching=msg, totals=totals)
-        return send_telegram_msg(msg)
+            return send_morning_food_review(yesterday_date, coaching=with_recap(msg), totals=totals)
+        return send_telegram_msg(with_recap(msg))
     except Exception as error:
         logging.error(
             "Food coaching error: %s",
             error,
         )
         if needs_review:
-            return send_morning_food_review(yesterday_date, totals=totals)
-        return False
+            return send_morning_food_review(yesterday_date, coaching=recap or None, totals=totals)
+        return send_telegram_msg(with_recap("Food coaching is unavailable today.")) if recap else False
 
 def send_midday_update():
     today_row = get_row_for_date(datetime.now(PACIFIC_TZ).date())
