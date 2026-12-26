@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block content %}
+<a class="back" href="{{ url_for('reports',view='coaching') }}">← Weekly coaching</a>
+<h1>Weight goal check-in</h1>
+<p>Two completed seven-day periods. Today is excluded. Missing days are never counted as zero.</p>
+
+<section class="card">
+  <h2>Recorded weight trend</h2>
+  {% for window,label in [(review.earlier,'Previous week'),(review.latest,'Latest week')] %}
+  <p><strong>{{ label }}</strong> ({{ window.start }} – {{ window.end }})</p>
+  <p>Average recorded weight: {% if window.weight_avg is none %}Not recorded{% else %}<b>{{ fmt(window.weight_avg) }} lb</b>{% endif %}
+  · {{ window.weight_count }} of 7 days.</p>
+  {% endfor %}
+  {% if review.weekly_loss is not none %}
+  <p>Difference between averages: <strong>{{ fmt(review.weekly_loss|abs) }} lb {{ 'down' if review.weekly_loss>0 else 'up' if review.weekly_loss<0 else 'change' }}</strong>.</p>
+  {% else %}<p>At least three distinct recorded weights in each period are needed to compare averages.</p>{% endif %}
+  <p>Latest week’s average recorded total burn: {% if review.latest.burn_avg is none %}Not recorded{% else %}<b>{{ fmt(review.latest.burn_avg) }} kcal/day</b>{% endif %}
+  · {{ review.latest.burn_count }} of 7 days with positive readings.</p>
+  {% if not review.adequate %}
+  <p class="notice">Trend-based suggestions need at least three weights in each week and five positive total-burn readings in the latest week.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Saved goal and estimate</h2>
+  {% if review.goal %}
+  <p>Saved target: <b>{{ fmt(review.goal.target_weight) }} lb</b> by {{ review.goal.target_date }}.</p>
+  {% if review.saved_range[0] is not none %}
+  <p>Saved calorie range: <b>{{ fmt(review.saved_range[0]) }}–{{ fmt(review.saved_range[1]) }} kcal/day</b>.</p>
+  <p>Calculated on {{ review.calculation.calculation_date }} using
+  {{ fmt(review.calculation.average_daily_burn) }} kcal/day recorded burn ({{ review.calculation.burn_days }} days).</p>
+  {% else %}<p>No saved calorie range.</p>{% endif %}
+  {% if review.required_weekly_loss is not none %}
+  <p>Approximate average weekly pace needed for the saved date: {{ fmt(review.required_weekly_loss) }} lb/week. This is not a prediction.</p>
+  {% endif %}
+  {% else %}<p>No active weight goal available.</p>{% endif %}
+  <p>Daily protein goal remains {{ protein_goal }} g.</p>
+</section>
+
+<section class="card">
+  <h2>Suggested review</h2>
+  <p>{{ review.advice }}</p>
+  <p class="muted">Weight may fluctuate for many reasons. Watch-derived burn and straight-line estimates can drift as weight changes. The check-in does not estimate calorie deficits from incomplete logs. See the <a href="https://www.niddk.nih.gov/health-information/professionals/diabetes-discoveries-practice/nih-body-weight-planner">NIH Body Weight Planner explanation</a>.</p>
+  <p>No calorie, protein, meal target or other record has changed. Any goal update requires separate preview and approval.</p>
+  {% if writable %}<a class="button" href="{{ url_for('goal_editor') }}">Review goal and calorie targets</a>{% endif %}
+  <a class="button" href="{{ url_for('reports',view='progress') }}">Progress charts</a>
+</section>
+{% endblock %}

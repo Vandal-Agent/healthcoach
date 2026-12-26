@@ -1,0 +1,22 @@
+{% extends "base.html" %}{% block content %}
+<a class="back" href="{{ url_for('add',day=day,meal=meal) }}">← Log food</a>
+<h1>Scan barcode</h1>
+<p>Use your rear camera to scan a package barcode. Camera frames are processed on this device only, never uploaded. Review the digits and select Search online when you're ready.</p>
+<section class="card">
+<p id="barcode-status" role="status" aria-live="polite">Camera is off. You can also enter the printed barcode manually.</p>
+<div class="barcode-view"><video id="barcode-video" playsinline muted autoplay hidden></video><canvas id="barcode-canvas" hidden></canvas></div>
+<div class="tool-links"><button id="barcode-start" class="primary" type="button">Start camera</button><button id="barcode-stop" class="quiet" type="button" disabled>Stop camera</button></div>
+<small>Camera scanning supports UPC-A, EAN-13 and EAN-8. Point the camera at a horizontal barcode in good light. For compressed UPC-E, or if scanning fails, enter the digits below and select the correct format.</small>
+</section>
+<form id="barcode-search-form" method="post" class="card" action="{{ url_for('online_food_search') }}">
+<input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="action" value="{{ action }}"><input type="hidden" name="day" value="{{ day }}">
+<p>Diary date: {{ day }}</p><label>Meal<select name="meal">{% for m in meals %}<option value="{{ m }}" {% if m==meal %}selected{% endif %}>{{ m.title() }}</option>{% endfor %}</select></label>
+<label>Enter barcode digits<input id="barcode-query" name="query" inputmode="numeric" autocomplete="off" maxlength="30" placeholder="Digits printed below barcode" required></label>
+<label>Barcode format<select id="barcode-format" name="barcode_format"><option value="gtin">UPC-A / EAN / GTIN</option><option value="upce">UPC-E (compressed 8-digit UPC)</option></select></label>
+<p id="barcode-review" class="muted">Compare the digits with the printed package. Scanning alone does not search, save or log food.</p>
+<button class="primary" type="submit">Search online</button>
+</form>
+<div class="tool-links"><a class="button" href="{{ url_for('online_food',day=day,meal=meal) }}">Search by food name</a>{% if photo_enabled %}<a class="button" href="{{ url_for('photo_upload',day=day,meal=meal) }}">Upload a barcode or label photo</a>{% endif %}</div>
+<link rel="stylesheet" href="{{ url_for('static',filename='barcode_scan.css') }}">
+<script defer src="{{ url_for('static',filename='vendor/zxing-library-0.21.3.min.js') }}"></script><script defer src="{{ url_for('static',filename='barcode_scan.js') }}"></script>
+{% endblock %}

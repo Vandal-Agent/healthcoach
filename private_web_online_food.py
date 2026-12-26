@@ -8,6 +8,7 @@ from flask import abort, redirect, render_template, request, session, url_for
 from food import finder, ledger, library, online_lookup
 from food.database import build_search_key
 from private_web_nutrition import display_value
+from private_web_barcode_scan import normalize_scanned_barcode
 
 TTL=900
 def match(food):
@@ -79,6 +80,14 @@ def register_online_food_routes(app,*,writable,today,selected_day,meal_value,iss
         meal=meal_value(request.args.get("meal","breakfast"))
         return render_template("online_food.html",day=day,meal=meal,query=request.args.get("query","")[:150],
             action=issue(("online-food-search",str(day))),current=today())
+    @app.get("/scan-barcode")
+    def scan_barcode():
+        ensure()
+        day=selected_day(request.args.get("day"))
+        meal=meal_value(request.args.get("meal","breakfast"))
+        return render_template("scan_barcode.html",day=day,meal=meal,
+            action=issue(("online-food-search",str(day))))
+
     @app.post("/online-food/search")
     def online_food_search():
         ensure()
@@ -89,6 +98,12 @@ def register_online_food_routes(app,*,writable,today,selected_day,meal_value,iss
         mode=request.form.get("provider","auto")
         if mode not in ("auto","usda","off"): abort(400,"Choose a food provider.")
         if not 2<=len(query)<=150: abort(400,"Enter a food name or product barcode.")
+        barcode_format=request.form.get("barcode_format")
+        if barcode_format is not None:
+            try:
+                query=normalize_scanned_barcode(query,barcode_format)
+            except ValueError:
+                abort(400,"Check the barcode digits and format. No lookup was made.")
         consume(("online-food-search",str(day)))
         with guard:
             now=monotonic()

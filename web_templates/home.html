@@ -32,6 +32,7 @@
 <div class="meal-picker">{% for meal in ['breakfast','lunch','dinner','afternoon snack'] %}<a class="button" href="{{ url_for('batch_add',day=day,meal=meal) }}">{{ 'Snack' if meal=='afternoon snack' else meal.title() }}</a>{% endfor %}</div>
 <details><summary>Other meals</summary><div class="meal-picker">{% for meal in ['before breakfast','school snack','dessert'] %}<a class="button" href="{{ url_for('batch_add',day=day,meal=meal) }}">{{ meal.title() }}</a>{% endfor %}</div></details>
 <a class="button photo-shortcut" href="{{ url_for('quick_calorie',day=day) }}">Quick calorie entry</a>
+<a class="button photo-shortcut" href="{{ url_for('scan_barcode',day=day) }}">Scan barcode</a>
 {% if photo_enabled %}<a class="button photo-shortcut" href="{{ url_for('photo_upload',day=day) }}">Log from photo</a>{% endif %}
 </section>{% endif %}
 <div class="row heading"><h2>Meals logged</h2><span class="muted">{{ groups|map(attribute=1)|map('length')|sum }} entries</span></div>
@@ -56,7 +57,7 @@
 <form method="post" action="{{ url_for('confirm_diary_day') }}"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="action" value="{{ diary_review.action }}"><input type="hidden" name="day" value="{{ day }}"><input type="hidden" name="fingerprint" value="{{ diary_review.fingerprint }}"><button class="primary">Nothing missing</button></form>{% endif %}</section>
 {% endif %}
 <div class="row heading"><h2>Apple Health</h2>{% if health_writable and day==current %}<a class="button" href="{{ url_for('health') }}">Enter health</a>{% endif %}</div>
-<section class="card"><p class="muted">{{ sync_text or "Sync timestamp not recorded" }}</p><div class="metrics">
+<section class="card"><p class="muted">{{ sync_text or "Sync timestamp not recorded" }}</p><p><a class="quiet" href="{{ url_for('sync_diagnostics') }}">Apple Health sync check</a></p><div class="metrics">
 {% for key,label,unit in [('sleep_hours','Sleep','hrs'),('total_cals','Total burn','kcal'),('active_cals','Active burn','kcal'),('exercise_minutes','Exercise','min'),('rhr','Resting HR','bpm'),('hrv','HRV','ms')] %}<div><small>{{ label }}</small><b>{{ fmt(readings.get(key)) }}{% if readings.get(key) is not none %} {{ unit }}{% endif %}</b></div>{% endfor %}</div>{% if health_writable and day==current %}<p class="muted health-caption">Enter or correct sleep and weight manually.</p>{% endif %}</section>
 <section class="card row"><div><h3>Reports &amp; trends</h3><p class="muted">Weekly report, averages, weight and goals.</p></div><a class="button" href="{{ url_for('reports') }}">Reports</a></section>
 <section class="card food-tools" id="food-tools"><h2>Food tools</h2><div class="tool-links">

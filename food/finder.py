@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 from typing import Any
+from datetime import date
+from math import isfinite
 
 from food.database import (
     DATABASE_PATH,
     get_connection,
     initialize_database,
+    normalize_key_part, current_timestamp,
 )
 from food.resolver import normalized_food_tokens
 
@@ -141,6 +144,15 @@ def list_food_locations() -> list[dict[str, Any]]:
     return _all_food_locations()
 
 
+def history_rank(food):
+    """Only used after textual match quality; more recent and frequent first."""
+    try:
+        ordinal=date.fromisoformat(str(food.get("last_logged_date"))).toordinal()
+    except (ValueError,TypeError):
+        ordinal=0
+    return (-ordinal,-int(food.get("log_count") or 0))
+
+
 def _search_rank(food: dict[str, Any], query: str) -> tuple | None:
     """Return a deterministic conservative search rank or no match."""
     requested_tokens = normalized_food_tokens(query)
@@ -161,6 +173,8 @@ def _search_rank(food: dict[str, Any], query: str) -> tuple | None:
     combined_text = " ".join(combined.lower().split())
     overlap = requested_tokens & candidate_tokens
 
+    individual_aliases = [a.strip() for a in aliases.split(" | ") if a.strip()]
+    exact_alias = any(requested_tokens == normalized_food_tokens(a) for a in individual_aliases)
     exact_name = requested_tokens == canonical_tokens
     exact_combined = requested_tokens == candidate_tokens
     requested_is_contained = requested_tokens.issubset(candidate_tokens)
@@ -169,6 +183,7 @@ def _search_rank(food: dict[str, Any], query: str) -> tuple | None:
 
     if not (
         exact_name
+        or exact_alias
         or exact_combined
         or requested_is_contained
         or candidate_name_is_contained
@@ -177,11 +192,12 @@ def _search_rank(food: dict[str, Any], query: str) -> tuple | None:
         return None
 
     return (
-        0 if exact_name else 1 if exact_combined else 2,
-        0 if query_text == canonical_text else 1,
+        0 if exact_name or exact_alias else 1 if exact_combined else 2,
+        0 if query_text == canonical_text or query_text in [" ".join(a.lower().split()) for a in individual_aliases] else 1,
         0 if requested_is_contained else 1,
         -len(overlap),
-        len(candidate_tokens - requested_tokens),
+        0 if exact_name or exact_alias else len(candidate_tokens - requested_tokens),
+        *history_rank(food),
         canonical_text,
         int(food.get("food_id") or 0),
     )
@@ -219,3 +235,58 @@ def get_food_location(food_id: int) -> dict[str, Any] | None:
         ),
         None,
     )
+
+
+def validate_shorthand(alias):
+    cleaned=" ".join(str(alias or "").strip().split())
+    if (not 2 <= len(cleaned) <= 80 or "|" in cleaned
+        or not any(c.isalpha() for c in cleaned) or not normalized_food_tokens(cleaned)
+        or not normalize_key_part(cleaned)):
+        raise ValueError("Enter a short food name (2–80 characters), without a vertical bar.")
+    return cleaned
+
+
+def save_search_alias(*, food_id, version_id, alias_text):
+    """Opt-in shorthand using the existing alias table and normalization.
+
+    Unlike the general alias helper, a personal typed-food shortcut may not
+    introduce a conflicting exact name/alias/Pantry name for another food.
+    Validate and write under the same SQLite transaction as the conflict checks.
+    """
+    cleaned=validate_shorthand(alias_text)
+    key=normalize_key_part(cleaned)
+    terms=normalized_food_tokens(cleaned)
+    def matches(name):
+        return bool(name and (normalize_key_part(name)==key or normalized_food_tokens(name)==terms))
+    active_filter="""COALESCE(f.verification_source,'') NOT IN ('archived_user_food','quick_calorie_diary_only')
+        AND NOT EXISTS (SELECT 1 FROM food_consolidations c WHERE c.duplicate_food_id=f.food_id)"""
+    with get_connection(DATABASE_PATH) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        foods=conn.execute(f"""SELECT f.food_id,f.canonical_name,f.brand,f.restaurant,
+             f.active_nutrition_version_id,n.calories
+             FROM foods f LEFT JOIN nutrition_versions n ON n.nutrition_version_id=f.active_nutrition_version_id
+             WHERE {active_filter}""").fetchall()
+        chosen=next((f for f in foods if f["food_id"]==food_id),None)
+        if (chosen is None or chosen["active_nutrition_version_id"]!=version_id or
+            chosen["calories"] is None or not isfinite(chosen["calories"]) or chosen["calories"]<0):
+            raise ValueError("This saved food changed. Reopen the search.")
+        for f in foods:
+            if f["food_id"]==food_id:
+                continue
+            if matches(f["canonical_name"]) or matches(" ".join(str(f[k] or "") for k in ("canonical_name","brand","restaurant"))):
+                raise ValueError("That shorthand is already used by another saved food. Choose a different name.")
+        for row in conn.execute(f"""SELECT a.food_id,a.alias_text FROM food_aliases a
+            JOIN foods f ON f.food_id=a.food_id WHERE {active_filter}"""):
+            if row["food_id"]!=food_id and matches(row["alias_text"]):
+                raise ValueError("That shorthand is already used by another saved food. Choose a different name.")
+        active_by_id={f["food_id"]:f for f in foods}
+        for row in conn.execute("SELECT display_name,food_id FROM pantry_items"):
+            linked=active_by_id.get(row["food_id"])
+            combined=" ".join([row["display_name"],*(str(linked[k] or "") for k in ("canonical_name","brand"))]) if linked else ""
+            if row["food_id"]!=food_id and (matches(row["display_name"]) or matches(combined)):
+                raise ValueError("That shorthand is already used by another Pantry item. Choose a different name.")
+        timestamp=current_timestamp()
+        conn.execute("""INSERT INTO food_aliases(food_id,alias_text,normalized_alias,created_at,updated_at)
+            VALUES(?,?,?,?,?) ON CONFLICT(food_id,normalized_alias) DO NOTHING""",
+            (food_id,cleaned,key,timestamp,timestamp))
+    return cleaned

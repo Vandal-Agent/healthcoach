@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block content %}
+<a class="back" href="{{ url_for('reports') }}">← Reports</a>
+<p class="eyebrow">APPLE HEALTH</p><h1>Apple Health sync check</h1>
+<p>Check which readings HealthCoach has received. Opening this page only reads Health Tracker; it does not run or change your iPhone Shortcut.</p>
+<section class="card" data-sync-summary>
+  <h2>Last successful sync</h2>
+  <p><b>{{ sync_text }}</b></p>
+  {% if sync_attention %}<p class="notice warning">Sync needs attention. If you expected readings today, check the iPhone Shortcut.</p>{% endif %}
+  <small>A recent sync timestamp does not prove every metric was received or that a Watch was worn all day.</small>
+</section>
+{% if coverage is none %}
+<p class="notice warning"><strong>Health Tracker unavailable.</strong> Readings and goal calculation coverage could not be checked. Try reloading later; no missing readings were assumed.</p>
+{% else %}
+<section class="card" data-sync-burn>
+  <h2>Weight-goal burn data</h2>
+  <p><strong>{{ coverage.burn_days }} of 7</strong> recent positive total-burn readings available for goal calculations.</p>
+  <p class="muted">Uses the latest seven eligible completed dates in the 30-day window ending today, excluding today. This is today's available basis, not necessarily the basis of your last saved calorie target.</p>
+  {% if coverage.burn_days < min_burn_days %}<p class="notice warning">At least 3 completed days with positive total burn are needed to calculate updated weight goals.</p>
+  {% elif coverage.burn_days < 7 %}<p class="notice">Enough readings for the calculator's minimum, but more recent readings would give it a broader basis.</p>{% endif %}
+  {% if coverage.burn_dates %}<p class="muted">Included dates: {% for recorded_day in coverage.burn_dates %}{{ recorded_day.strftime('%b %d') }}{% if not loop.last %}, {% endif %}{% endfor %}.</p>{% endif %}
+</section>
+<section class="card">
+  <h2>Coverage over previous 14 days</h2>
+  <p class="muted">Today is shown separately and is still in progress. Counts below include only the previous 14 calendar dates, not today.</p>
+  {% for key,label,unit in metrics %}
+  <div class="row"><span>{{ label }}</span><b>{{ coverage.counts[key] }} of 14 recorded</b></div>
+  <small>{% if coverage.latest_dates[key] is not none %}Latest usable reading: {{ coverage.latest_dates[key].strftime('%b %d, %Y') }}{% else %}No usable reading in this 30-day window{% endif %}</small>
+  {% endfor %}
+  {% if coverage.counts.steps < 14 or coverage.counts.total_burn < 14 or coverage.counts.exercise_minutes < 14 %}<p class="notice warning">Some completed dates lack usable activity readings. Review the dates below if this seems unexpected.</p>{% endif %}
+  <p class="muted">A recorded zero for steps or exercise counts as a reading. Total burn requires a positive usable value. Blank or unusable measurements are not treated as zero; weight and sleep may be entered manually.</p>
+</section>
+<h2>Recorded daily values</h2>
+{% for r in coverage.days %}
+<section class="card" data-sync-day="{{ r.day.isoformat() }}">
+  <h3>{{ r.day.strftime('%a, %b %d') }}{% if loop.first %} · Today (in progress){% endif %}</h3>
+  <div class="metrics">{% for key,label,unit in metrics %}<div><small>{{ label }}</small><b>{{ format_metric(r[key],key,unit) }}</b></div>{% endfor %}</div>
+</section>
+{% endfor %}
+{% endif %}
+<section class="card">
+  <h2>If readings are missing</h2>
+  <ul><li>Check your Apple Watch and iPhone Health app have recent readings.</li><li>Open an app that triggers your existing Apple Health sync Shortcut, or run the Shortcut manually. Then revisit this page.</li><li>If readings still do not appear, check the Shortcut's permissions and connection to HealthCoach.</li><li>Manual sleep and weight entries are available on your Health page if needed. They are not proof of a Watch sync.</li></ul>
+  {% if health_writable %}<a class="button" href="{{ url_for('health') }}">Record sleep or weight</a>{% endif %}
+  <p class="muted">Gaps show unavailable or unusable readings, not an explanation of why data is missing. This page does not backfill, overwrite or automatically adjust goals.</p>
+</section>
+{% endblock %}

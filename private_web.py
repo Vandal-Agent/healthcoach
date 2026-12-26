@@ -542,6 +542,10 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
 
     from private_web_reports import register_report_routes
     register_report_routes(app, reader=report_reader, today=today)
+    from private_web_adaptive_coaching import register_adaptive_coaching_routes
+    register_adaptive_coaching_routes(app, reader=report_reader, today=today)
+    from private_web_sync_diagnostics import register_sync_diagnostics_routes
+    register_sync_diagnostics_routes(app, reader=report_reader, today=today, sync_status=sync_status)
     from private_web_goal_editor import register_goal_editor
     register_goal_editor(app, reader=report_reader, today=today, issue=issue, consume=consume,
         mutation_lock=mutation_lock, writable=sync is not None)

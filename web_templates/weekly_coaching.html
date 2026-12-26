@@ -17,6 +17,6 @@
 <section class="card">
   <p class="eyebrow">NEXT WEEK</p><h3>Next-week focus</h3>
   <ol>{% for line in review.actions %}<li>{{ line }}</li>{% endfor %}</ol>
-  <div class="tool-links"><a class="button" href="{{ url_for('history') }}">Review food history</a><a class="button" href="{{ url_for('reports',view='progress') }}">Progress charts</a></div>
+  <div class="tool-links"><a class="button" href="{{ url_for('history') }}">Review food history</a><a class="button" href="{{ url_for('reports',view='progress') }}">Progress charts</a><a class="button" href="{{ url_for('adaptive_coaching') }}">Weight goal check-in</a></div>
 </section>
 <p class="notice">{{ review.note }}</p>

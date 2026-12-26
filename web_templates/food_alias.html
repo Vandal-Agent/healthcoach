@@ -1,0 +1,12 @@
+{% extends "base.html" %}{% block content %}
+<a class="back" href="{{ url_for('typed_food',day=day,meal=meal) }}">← Search saved foods</a>
+<h1>Save shorthand</h1>
+<section class="card"><h2>{{ food.canonical_name }}</h2><p>{{ food.serving_description }} · {{ fmt(food.calories) }} kcal per serving{% if food.protein_g is not none %} · {{ fmt(food.protein_g) }} g protein{% endif %}</p>
+<p>Your shorthand will point to this exact saved food. It does not log food, change its nutrition or rename the original item.</p>
+{% if food.aliases %}<p class="muted">Existing names: {{ food.aliases }}</p>{% endif %}</section>
+<form method="post" class="card" action="{{ url_for('food_alias',food_id=food.food_id) }}">
+<input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="action" value="{{ action }}"><input type="hidden" name="day" value="{{ day }}"><input type="hidden" name="meal" value="{{ meal }}">
+<label>Shorthand name<input name="alias" minlength="2" maxlength="80" value="{{ alias }}" placeholder="e.g. usual turkey" required></label>
+<p class="muted">Choose a name that is not already used by another food. You will still review the food and serving amount when logging.</p>
+<button class="primary" type="submit">Save shorthand</button></form>
+{% endblock %}

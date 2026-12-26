@@ -112,6 +112,7 @@ def local_matches(name):
         return [],[]
     all_food={f["food_id"]:f for f in finder.list_food_locations() if readable_food(f)}
     ranked={}
+    labels={}
     missing=[]
     pantry_items=pantry.list_pantry_items()
     pantry_by_food={}
@@ -134,24 +135,35 @@ def local_matches(name):
         if pid not in all_food:
             missing.append((0 if exact else 1 if literal else 2,str(item["display_name"])))
             continue
-        rank=(0 if exact else 1 if literal else 3,0,len(combined-terms),
-              str(item["display_name"]).casefold(),pid)
+        rank=(1 if exact else 2 if literal else 4,len(combined-terms),
+              *finder.history_rank(all_food[pid]),str(item["display_name"]).casefold(),pid)
         if pid not in ranked or rank<ranked[pid]:
             ranked[pid]=rank
+            if exact:
+                labels[pid]="Exact Pantry name"
     for fid,food in all_food.items():
         name_options=[str(food.get("canonical_name") or ""),*str(food.get("aliases") or "").split(" | ")]
         combined=" ".join(str(food.get(k) or "") for k in ("canonical_name","brand","restaurant"))
         candidates=[name_tokens(n) for n in [*name_options,combined] if n.strip()]
         if not any(terms<=tokens for tokens in candidates):
             continue
-        exact=any(terms==tokens for tokens in candidates)
+        exact_name=terms==name_tokens(food["canonical_name"])
+        exact_alias=any(terms==name_tokens(a) for a in name_options[1:] if a.strip())
+        exact=exact_name or exact_alias
         size=min(len(tokens-terms) for tokens in candidates if terms<=tokens)
-        rank=(0 if exact else 2,1,size,str(food["canonical_name"]).casefold(),fid)
+        rank=(0 if exact else 1 if size==0 else 3,size,*finder.history_rank(food),
+              str(food["canonical_name"]).casefold(),fid)
+        if exact_name or exact_alias:
+            labels[fid]="Exact saved name" if exact_name else "Exact shorthand"
+        elif size==0:
+            labels.setdefault(fid,"Exact food name and brand")
         if fid not in ranked or rank<ranked[fid]:
             ranked[fid]=rank
     results=[]
     for fid,rank in sorted(ranked.items(),key=lambda x:x[1])[:12]:
-        results.append({"food":all_food[fid],"pantry_names":pantry_by_food.get(fid,[]),"close":rank[0]==3})
+        results.append({"food":all_food[fid],"pantry_names":pantry_by_food.get(fid,[]),"close":rank[0]==4,
+                        "match_label":labels.get(fid),
+                        "exact":rank[0]<=1})
     return results,[n for _,n in sorted(missing)[:5]]
 
 
@@ -177,6 +189,11 @@ def suggested_servings(food, amount):
 def register_repeat_routes(app, *, writable, today, selected_day, meal_value, issue, consume,
                            mutation_lock, sync_after):
     """Reuse the parent app's authentication, CSRF, mutation lock and actions."""
+    from private_web_food_search import register_food_search_routes
+    register_food_search_routes(app,writable=writable,selected_day=selected_day,meal_value=meal_value,
+        issue=issue,consume=consume,mutation_lock=mutation_lock,readable_food=readable_food,
+        food_stamp=food_stamp,parse_typed_query=parse_typed_query,today=today)
+
     def check_writable():
         if not writable:
             abort(403,"Food logging is not configured.")
@@ -296,7 +313,12 @@ def register_repeat_routes(app, *, writable, today, selected_day, meal_value, is
         if request.method=="GET":
             day=target_day(request.args.get("day"))
             meal=meal_value(request.args.get("meal","breakfast"))
-            return render_template("typed_food.html",day=day,meal=meal,query="",cards=[],missing=[],
+            with mutation_lock:
+                active={f["food_id"]:f for f in finder.list_food_locations() if readable_food(f)}
+                recent=[active[fid] for fid in ledger.recent_food_ids(entry_date=day,meal_category=meal) if fid in active][:8]
+                cards=[{"food":f,"quantity":None,"pantry_names":[],"match_label":"Recently logged",
+                        "action":issue(("typed-choice",str(day),meal,food_stamp(f)))} for f in recent]
+            return render_template("typed_food.html",day=day,meal=meal,query=str(request.args.get("query",""))[:150],cards=cards,missing=[],
                 searched=False,current=today(),yesterday=today()-timedelta(days=1))
         day,meal=typed_context()
         query=request.form.get("query","")
@@ -310,7 +332,8 @@ def register_repeat_routes(app, *, writable, today, selected_day, meal_value, is
                 cards.append({**match,"quantity":quantity,
                     "action":issue(("typed-choice",str(day),meal,food_stamp(food)))})
         return render_template("typed_food.html",day=day,meal=meal,query=query,cards=cards,missing=missing,
-            amount=amount,bare=bare,searched=True,current=today(),yesterday=today()-timedelta(days=1))
+            amount=amount,bare=bare,searched=True,current=today(),yesterday=today()-timedelta(days=1),
+            search_name=name, ambiguous=sum(bool(card.get("exact")) for card in cards)>1)
 
     def typed_food_and_amount():
         try:
