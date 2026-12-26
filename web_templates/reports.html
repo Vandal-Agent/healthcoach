@@ -11,7 +11,7 @@
 <a class="back" href="{{ url_for('home') }}">← Daily report</a>
 <div class="heading"><div><p class="eyebrow">HISTORY &amp; TRENDS</p><h1>Reports</h1></div></div>
 <section class="card"><div class="tool-links">
-<a class="button" href="{{ url_for('nutrition') }}">Nutrition breakdown</a><a class="button" href="{{ url_for('history') }}">Food history calendar</a><a class="button" href="{{ url_for('food_patterns') }}">Food &amp; habit patterns</a>{{ link('coaching','Weekly coaching review') }}{{ link('weekly','Weekly report') }}{{ link('averages','7-day averages',7) }}{{ link('averages','30-day averages',30) }}
+<a class="button" href="{{ url_for('export_data') }}">Export data</a><a class="button" href="{{ url_for('nutrition') }}">Nutrition breakdown</a><a class="button" href="{{ url_for('history') }}">Food history calendar</a><a class="button" href="{{ url_for('food_patterns') }}">Food &amp; habit patterns</a>{{ link('coaching','Weekly coaching review') }}{{ link('weekly','Weekly report') }}{{ link('averages','7-day averages',7) }}{{ link('averages','30-day averages',30) }}
 {{ link('progress','Progress charts') }}{{ link('weight','Weight history') }}{{ link('heart','Heart health') }}{{ link('goals','Goals') }}
 </div></section>
 {% if view=='coaching' %}<h2>Weekly coaching review</h2>

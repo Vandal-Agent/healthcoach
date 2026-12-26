@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HealthCoach printable summary</title><link rel="stylesheet" href="{{ url_for('static',filename='export_print.css') }}"></head>
+<body><header class="screen-only"><a href="{{ url_for('export_data') }}">← Export data</a><p>Use your browser's Print or Save as PDF command. This page is private.</p></header>
+<h1>Printable summary</h1><p>HealthCoach · {{ start }} through {{ end }} (inclusive)</p>
+<p>Food totals are recorded amounts only. Missing food may make any date incomplete. Unknown values are not zero. Today, if selected, is in progress.</p>
+{% if not health_available %}<p><strong>Health Tracker unavailable.</strong> Health readings could not be retrieved. No health values were assumed.</p>{% else %}<p>Health Tracker readings are the saved daily values.</p>{% endif %}
+<table><thead><tr><th>Date / status</th><th>Food entries</th><th>Logged kcal</th><th>Protein (g)</th><th>Steps</th><th>Weight (lb)</th><th>Sleep (h)</th></tr></thead><tbody>
+{% for r in rows %}<tr><td>{{ r.day }}{% if r.day_status=='in-progress' %}<br>In progress{% endif %}</td><td>{{ r.entry_count }}</td>
+<td>{{ fmt(r.calories) }}{% if r.calories_partial %} (partial){% endif %}</td><td>{{ fmt(r.protein_g) }}{% if r.protein_g_partial %} (partial){% endif %}</td>
+<td>{{ fmt(r.get('steps')) }}</td><td>{{ fmt(r.get('weight')) }}</td><td>{{ fmt(r.get('sleep_hours')) }}</td></tr>{% endfor %}
+</tbody></table></body></html>

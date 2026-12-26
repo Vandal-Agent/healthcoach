@@ -1,0 +1,7 @@
+# Private data exports
+
+Reports → Export data presents an explicit date range (up to 90 inclusive dates, default previous seven completed days) and three choices. Food CSV contains one entry per row, frozen logged nutrient totals and version metadata. Missing nutrition stays blank and current library names may differ from historical labels; quick-calorie diary-only names remain frozen. Health CSV contains one row per date, existing tracker-builder daily measurements, and blank missing readings. The printable HTML summary contains only daily recorded food totals/coverage, steps, sleep and weight. Today is explicitly in progress, and past logs may still be incomplete.
+
+All downloads require authentication and POST CSRF validation. The GET form fetches no data. Read Food Ledger using SQLite read-only URI; no database initialization or migration. Limit food entry volume to 10,000 per export and instruct shorter range on overflow. Health reads use one existing read-only tracker fetch and disjoint bounded builder chunks. If Tracker unavailable, health CSV is not produced; print shows explicit warning and retained food totals. CSV uses UTF-8 BOM, quoted text, formula-neutralizing prefixes and a fixed filename derived from validated dates. Parent app supplies private no-store headers. No external transmission, new dependencies, changes to logged data or AI calls.
+
+At the user's request, the optional hydration/notes journal and its export are not included. The dashboard is unchanged.

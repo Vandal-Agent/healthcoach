@@ -44,10 +44,24 @@ def make_reports_reader(bot):
             result["review_threshold"] = threshold
         # Heart history and latest-weight goal use today through the prior
         # period. Weekly averages and weight history use completed dates only.
-        end = reference_date if view in {"heart","goals"} else reference_date-timedelta(days=1)
+        end = reference_date if view in {"heart","goals","export"} else reference_date-timedelta(days=1)
         try:
             rows = bot.get_recent_rows_read_only(reference_date=end,days_back=days-1)
-            if view == "heart":
+            if view == "export":
+                # One read of the exact requested range, followed by bounded
+                # existing 30-day builders. Export route filters exact dates.
+                combined={}
+                heart=[]
+                for offset in range(0,days,30):
+                    chunk_end=end-timedelta(days=offset)
+                    report=bot.build_completed_day_report_data(
+                        reference_date=chunk_end+timedelta(days=1),days=30,rows=rows)
+                    combined.update(report.get("records_by_date") or {})
+                    history=bot.build_health_history_data(reference_date=chunk_end,days=30,rows=rows)
+                    heart.extend(history.get("days") or [])
+                result["completed"]={"records_by_date":combined}
+                result["heart"]={"days":heart}
+            elif view == "heart":
                 result["heart"] = bot.build_health_history_data(reference_date=end,days=days,rows=rows)
             else:
                 # The completed-day builder excludes its reference_date;
@@ -299,6 +313,8 @@ def weekly_coaching_review(data, end):
 
 def register_report_routes(app, *, reader, today):
     """Register a read-only route; the host's session and no-store protections apply."""
+    from private_web_exports import register_export_routes
+    register_export_routes(app,reader=reader,today=today)
     @app.get("/reports")
     def reports():
         view=request.args.get("view","weekly")

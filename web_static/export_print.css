@@ -1,0 +1,5 @@
+body { color:#18251f; max-width:1100px; margin:24px auto; padding:0 16px; font:16px/1.4 system-ui,sans-serif; }
+table { border-collapse:collapse; width:100%; font-size:.85rem; }
+th,td { border:1px solid #9ca9a1; padding:7px; text-align:left; overflow-wrap:anywhere; }
+thead { background:#edf3ef; }
+@media print { .screen-only { display:none; } body { margin:0; padding:0; color:black; font-size:10pt; } table { font-size:9pt; } tr { break-inside:avoid; } thead { display:table-header-group; } }

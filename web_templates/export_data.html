@@ -1,0 +1,13 @@
+{% extends "base.html" %}{% block content %}
+<a class="back" href="{{ url_for('reports') }}">← Reports</a><h1>Export data</h1>
+<p>Download a private CSV for Excel, Numbers or another spreadsheet, or open a printable daily summary. Nothing is uploaded, emailed, or shared. Downloads may contain personal health information; store them securely.</p>
+<form class="card" method="post" action="{{ url_for('export_data') }}">
+<input type="hidden" name="csrf" value="{{ csrf() }}">
+<label>Start date <input type="date" name="start" min="1900-01-01" max="{{ current }}" value="{{ start }}" required></label>
+<label>End date (inclusive) <input type="date" name="end" min="1900-01-01" max="{{ current }}" value="{{ end }}" required></label>
+<p class="muted">Choose up to 90 days. Today is excluded by default; if selected, today's records are marked in progress. Past dates can still have incomplete logs.</p>
+<button class="primary" name="format" value="food">Download food diary CSV</button><p class="muted">One row per recorded food, exact saved nutrient totals and serving version; no guessed values. Food names reflect the library's current name; quick calorie entry names stay as recorded.</p>
+<button class="primary" name="format" value="health">Download health and weight CSV</button><p class="muted">One row per day, including missing days. Blank means not recorded; only recorded amounts are shown. No food diary entries included.</p>
+<button class="primary" name="format" value="print">Preview printable summary</button><p class="muted">Daily logged calories and protein, steps, sleep and weight in a readable summary. Use your browser's Print or Save as PDF.</p>
+</form>
+{% endblock %}
