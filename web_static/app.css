@@ -63,3 +63,7 @@ textarea{width:100%;min-height:80px;padding:10px;border:1px solid #b7c9bf;border
 .progress-table th{white-space:nowrap}
 .progress-table td{min-width:76px;overflow-wrap:anywhere;max-width:140px}
 .progress-table td:last-child{min-width:145px}
+
+/* Meal management links remain separate, tappable controls on narrow phones. */
+.meal-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:2px}
+.meal-actions .quiet{display:inline-flex;align-items:center;white-space:nowrap;padding:5px 8px}

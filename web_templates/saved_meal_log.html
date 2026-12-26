@@ -1,0 +1,17 @@
+{% extends "base.html" %}{% block content %}
+<link rel="stylesheet" href="{{ url_for('static',filename='batch.css') }}">
+<a class="back" href="{{ url_for('saved_meals',day=day,meal=meal) }}">← Saved meals</a>
+<h1>Log {{ group.name }}</h1><p>Choose the exact date, meal, and foods you actually ate. Adjust amounts or uncheck items before reviewing. This does not change the saved shortcut.</p>
+<form method="post" action="{{ url_for('saved_meal_log',group_id=group.group_id) }}">
+<input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="action" value="{{ action }}"><input type="hidden" name="operation" value="review">
+<section class="card"><label>Date<input type="date" name="day" value="{{ day }}" min="1900-01-01" max="{{ today }}" required></label>
+<label>Meal<select name="meal" required>{% for m in meals %}<option value="{{ m }}"{{ ' selected' if m==meal else '' }}>{{ m.title() }}</option>{% endfor %}</select></label></section>
+{% for item,f,changed in rows %}<section class="card batch-row">
+{% if f %}
+<label class="batch-choice"><input type="checkbox" name="item" value="{{ f.food_id }}:{{ f.active_nutrition_version_id }}" checked><span><b>{{ f.canonical_name }}</b><small>{{ f.serving_description }} · {{ fmt(f.calories) }} kcal{% if f.verification_status != 'verified' %} · Estimated/unverified{% endif %}</small></span></label>
+<label class="batch-amount">Servings<input name="qty_{{ f.food_id }}" type="number" min="0.01" max="100" step="any" value="{{ item.quantity }}"></label>
+{% if changed %}<p class="notice warning">Nutrition changed since this meal was saved. Previous serving: {{ item.saved_serving }}. Check the current serving and amount before reviewing.</p>{% endif %}
+{% else %}<b>{{ item.saved_name }}</b><p class="notice warning">No longer available. This food will not be logged; edit the shortcut to replace it.</p>{% endif %}
+</section>{% endfor %}
+{% if available %}<button class="primary" type="submit">Review selected foods</button>{% else %}<p>No eligible foods to log. <a href="{{ url_for('saved_meal_edit',group_id=group.group_id,day=day,meal=meal) }}">Edit saved meal</a>.</p>{% endif %}
+</form>{% endblock %}

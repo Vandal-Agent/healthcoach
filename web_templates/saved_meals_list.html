@@ -1,0 +1,14 @@
+{% extends "base.html" %}{% block content %}
+<a class="back" href="{{ url_for('home',day=day) }}">← Daily report</a>
+<h1>Saved meals</h1><p>Reusable combinations of foods, logged as separate diary entries. Not recipes or calorie estimates.</p>
+<p><b>{{ day.strftime('%A, %B %d, %Y') }} · {{ meal.title() }}</b></p>
+{% if writable %}
+<div class="tool-links"><a class="button primary" href="{{ url_for('saved_meal_create',day=day,meal=meal) }}">Create saved meal</a><a class="button" href="{{ url_for('saved_meal_create',day=day,meal=meal,from_meal=1) }}">Save this logged meal</a></div>
+{% endif %}
+{% for group in groups %}<section class="card">
+<h2>{{ group.name }}</h2>
+{% for item in group["items"] %}<div class="food"><b>{{ item.saved_name }}</b><small>{{ fmt(item.quantity) }} × {{ item.saved_serving }}</small></div>{% endfor %}
+{% if group.unavailable %}<p class="notice warning">{{ group.unavailable }} food(s) unavailable. Review or edit before logging.</p>{% endif %}
+{% if writable %}<div class="tool-links"><a class="button primary" href="{{ url_for('saved_meal_log',group_id=group.group_id,day=day,meal=meal) }}">Log meal</a><a class="button" href="{{ url_for('saved_meal_edit',group_id=group.group_id,day=day,meal=meal) }}">Edit</a><a class="button" href="{{ url_for('saved_meal_delete',group_id=group.group_id,day=day,meal=meal) }}">Remove</a></div>{% endif %}
+</section>{% else %}<p>No saved meals yet. Save a meal you eat often to log it faster.</p>{% endfor %}
+{% endblock %}

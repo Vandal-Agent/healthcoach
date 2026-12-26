@@ -1,0 +1,6 @@
+{% extends "base.html" %}{% block content %}
+<a class="back" href="{{ url_for('online_food',day=day,meal=meal,query=query) }}">← Search again</a><h1>Choose the exact item</h1><p>Results for “{{ query }}”. Check the brand and preparation; none is selected automatically.</p>
+{% for card in cards %}<form class="card" method="post" action="{{ url_for('online_food_select') }}">
+<input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="action" value="{{ card.action }}"><input type="hidden" name="key" value="{{ card.key }}">
+<h2>{{ card.choice.name }}</h2><p>{{ card.choice.brand }} · {{ card.choice.kind }} · {{ 'USDA FoodData Central' if card.choice.provider=='usda' else 'Open Food Facts (community data)' }}</p><button class="primary">Check nutrition</button></form>{% else %}<p>No suitable results{% if unavailable %}; a provider was unavailable{% endif %}. Try another search, saved food, or package label.</p>{% endfor %}
+{% endblock %}

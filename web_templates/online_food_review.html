@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% block content %}
+<a class="back" href="{{ url_for('online_food',day=state.day,meal=state.meal) }}">← Cancel</a><h1>Confirm online food</h1>
+<div class="card"><h2>{{ state.food.canonical_name }}</h2><p>{{ state.food.brand or '' }} · {{ state.quantity }} × {{ state.food.serving_description }}</p><p>{{ state.day }} · {{ state.meal.title() }}</p>
+{% for k,v in totals.items() %}<p>{{ k.replace('_g',' (g)').replace('_mg',' (mg)').replace('_',' ').title() }}: {{ show(v) }}</p>{% endfor %}
+<a href="{{ state.food.source_url }}" target="_blank" rel="noopener noreferrer">{{ state.food.verification_source }}</a></div>
+<form class="card" method="post" action="{{ url_for('online_food_confirm') }}">
+<input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="action" value="{{ action }}"><input type="hidden" name="key" value="{{ key }}">
+<p>{% if state.existing %}Reuse the matching saved food.{% else %}Logging requires a nutrition record; this will save the reviewed item to Food Library for future use.{% endif %}</p>
+{% if state.food.verification_status!='verified' %}<label class="check"><input type="checkbox" name="label_checked" value="yes" required> I compared this community nutrition and serving to the package label.</label>{% endif %}
+<button class="primary" name="confirmed" value="yes">Confirm log{% if not state.existing %} &amp; save{% endif %}</button></form>
+{% endblock %}

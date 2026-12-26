@@ -1,0 +1,18 @@
+{% extends "base.html" %}{% block content %}
+<link rel="stylesheet" href="{{ url_for('static',filename='batch.css') }}">
+<a class="back" href="{{ url_for('saved_meals',day=day,meal=meal) }}">← Saved meals</a>
+<h1>{{ 'Edit saved meal' if group else 'Create saved meal' }}</h1>
+<p>Choose saved foods and their usual amounts. Saving a shortcut does not log or change any food.</p>
+{% for warning in warnings %}<p class="notice warning">{{ warning }}</p>{% endfor %}
+<label for="batch-search">Search foods</label><input id="batch-search" type="search" placeholder="Search Pantry or Food Library" autocomplete="off">
+<form method="post" id="batch-picker" action="{{ url_for('saved_meal_edit',group_id=group.group_id) if group else url_for('saved_meal_create') }}">
+<input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="action" value="{{ action }}"><input type="hidden" name="day" value="{{ day }}"><input type="hidden" name="meal" value="{{ meal }}">
+<label>Meal name <input name="name" maxlength="80" required value="{{ group.name if group else '' }}" placeholder="e.g. Usual lunch"></label>
+{% for f,q,checked in rows %}<div class="card batch-row" data-group="{{ 'favorite' if checked else 'library' }}" data-search="{{ f.canonical_name }} {{ f.brand or '' }} {{ f.aliases or '' }}">
+<label class="batch-choice"><input type="checkbox" name="item" value="{{ f.food_id }}:{{ f.active_nutrition_version_id }}"{{ ' checked' if checked else '' }}><span><b>{{ f.canonical_name }}</b><small>{{ f.serving_description }} · {{ fmt(f.calories) }} kcal{% if f.verification_status != 'verified' %} · Estimated/unverified{% endif %}</small></span></label>
+<label class="batch-amount">Servings <input name="qty_{{ f.food_id }}" type="number" min="0.01" max="100" step="any" value="{{ q }}"></label>
+</div>{% else %}<p>No saved foods with calories available.</p>{% endfor %}
+<p id="batch-empty" hidden>Search to find saved foods.</p>
+<div class="card batch-review-bar"><div class="row"><strong id="batch-count">Select foods</strong><button class="primary" type="submit">Save meal shortcut</button></div></div>
+</form><script defer src="{{ url_for('static',filename='batch_picker.js') }}"></script>
+{% endblock %}

@@ -22,7 +22,8 @@ PACIFIC = ZoneInfo("America/Los_Angeles")
 def create_app(*, secret, password_hash, metrics, sync=None, today=None,
                secure=True, mutation_lock=None, sync_status=None, preview=False,
                record_health=None, health_lock=None, photo_reader=None, barcode_lookup=None,
-               report_reader=None, restaurant_search=None, restaurant_photo=None):
+               report_reader=None, restaurant_search=None, restaurant_photo=None,
+               online_food_candidates=None, online_food_detail=None):
     if not isinstance(secret, str) or len(secret) < 32 or not isinstance(password_hash, str) or not password_hash.startswith(("scrypt:", "pbkdf2:")):
         raise ValueError("Private HealthCoach requires an independent secret and password hash.")
     if sync is not None and secure and mutation_lock is None:
@@ -177,6 +178,7 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
                 active_sessions.pop(session.get("sid"), None)
                 forget_photo(session.get("sid"))
                 forget_restaurant(session.get("sid"))
+                forget_online(session.get("sid"))
                 while active_sessions and (len(active_sessions) >= 32 or next(iter(active_sessions.values())) <= now):
                     active_sessions.popitem(last=False)
                 session.clear()
@@ -197,6 +199,7 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
                 tokens.pop(token)
         forget_photo(sid)
         forget_restaurant(sid)
+        forget_online(sid)
         session.clear()
         return redirect(url_for("login"), code=303)
 
@@ -535,6 +538,17 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
     from private_web_repeat import register_repeat_routes
     register_repeat_routes(app, writable=sync is not None, today=today, selected_day=selected_day,
         meal_value=meal_value, issue=issue, consume=consume, mutation_lock=mutation_lock, sync_after=sync_after)
+
+    from private_web_online_food import register_online_food_routes
+    forget_online = register_online_food_routes(app, writable=sync is not None, today=today,
+        selected_day=selected_day, meal_value=meal_value, issue=issue, consume=consume,
+        mutation_lock=mutation_lock, sync_after=sync_after,
+        candidate_reader=online_food_candidates, detail_reader=online_food_detail)
+
+    from private_web_saved_meals import register_saved_meal_routes
+    register_saved_meal_routes(app, selected_day=selected_day, meal_value=meal_value,
+        issue=issue, consume=consume, mutation_lock=mutation_lock,
+        sync_after=sync_after, writable=sync is not None)
 
     from private_web_library import register_library_routes
     from private_web_recipes import register_recipe_routes
