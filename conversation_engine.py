@@ -6,8 +6,10 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from instance_settings import storage_root
+
 PROJECT_ROOT = Path(__file__).resolve().parent
-CONVERSATION_FILE = PROJECT_ROOT / "data" / "conversations.json"
+CONVERSATION_FILE = storage_root(PROJECT_ROOT) / "data" / "conversations.json"
 CONVERSATION_TIMEOUT_HOURS = 24
 
 

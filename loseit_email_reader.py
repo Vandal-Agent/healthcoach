@@ -3,9 +3,13 @@ import imaplib
 import email
 from dotenv import load_dotenv
 
-load_dotenv("/home/vandal/.env")
+from instance_settings import LEGACY_ROOT, storage_root
 
-SAVE_PATH = "/home/vandal/bots/healthcoach/data/latest_loseit.csv"
+# Never import the original owner's mail credentials into a separate account.
+if os.environ.get("HEALTH_INSTANCE_MODE") != "isolated":
+    load_dotenv("/home/vandal/.env")
+
+SAVE_PATH = str(storage_root(LEGACY_ROOT) / "data" / "latest_loseit.csv")
 
 def download_latest_loseit_csv():
     username = os.getenv("GMAIL_USER")

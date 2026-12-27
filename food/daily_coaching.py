@@ -1,7 +1,9 @@
 """Read-only afternoon coaching based on the Food Ledger and saved goals."""
 from math import isfinite
 
-DAILY_PROTEIN_GOAL_G = 130
+from instance_settings import daily_protein_goal
+
+DAILY_PROTEIN_GOAL_G = daily_protein_goal()
 EARLY_PROTEIN_MEALS = {"breakfast", "school snack", "lunch"}
 
 

@@ -6,9 +6,9 @@ import sqlite3
 from zoneinfo import ZoneInfo
 
 from food import database
-from food.daily_coaching import number
+from food.daily_coaching import number, DAILY_PROTEIN_GOAL_G
 
-DEFAULT_TARGETS = {"protein": 130, "steps": 12000, "sleep": 7}
+DEFAULT_TARGETS = {"protein": DAILY_PROTEIN_GOAL_G, "steps": 12000, "sleep": 7}
 _PACIFIC = ZoneInfo("America/Los_Angeles")
 
 

@@ -1,7 +1,9 @@
 import csv
 from collections import defaultdict
 
-CSV_PATH = "/home/vandal/bots/healthcoach/data/latest_loseit.csv"
+from instance_settings import LEGACY_ROOT, storage_root
+
+CSV_PATH = str(storage_root(LEGACY_ROOT) / "data" / "latest_loseit.csv")
 
 
 def safe_float(value):

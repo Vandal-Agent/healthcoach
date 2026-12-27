@@ -83,7 +83,8 @@ def suggested_targets(calculation):
     midpoint=(low+high)/2
     calories=[round(midpoint*part/5)*5 for part in (.25,.30,.35)]
     calories.append(midpoint-sum(calories))
-    protein=(35,40,40,DAILY_PROTEIN_GOAL_G-115)
+    protein=[round(DAILY_PROTEIN_GOAL_G*part/130) for part in (35,40,40)]
+    protein.append(DAILY_PROTEIN_GOAL_G-sum(protein))
     return {meal:{"calories":cal,"protein":p} for meal,cal,p in
             zip(("breakfast","lunch","dinner","snack"),calories,protein)}
 

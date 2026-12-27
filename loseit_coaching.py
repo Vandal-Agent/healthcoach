@@ -1,3 +1,7 @@
+from food.daily_coaching import DAILY_PROTEIN_GOAL_G
+
+LOW_PROTEIN_THRESHOLD = DAILY_PROTEIN_GOAL_G * 100 / 130
+
 def _safe_number(value, default=0):
     try:
         if value is None:
@@ -51,9 +55,9 @@ def _build_deficit_note(deficit):
 
 
 def _build_protein_note(protein):
-    if protein < 100:
+    if protein < LOW_PROTEIN_THRESHOLD:
         return "Protein was low for the day. Try to build in a stronger protein anchor earlier."
-    if protein >= 130:
+    if protein >= DAILY_PROTEIN_GOAL_G:
         return "Protein was solid for the day, which is a real positive."
     return "Protein was decent, but there is still room to push it a little higher."
 
@@ -308,9 +312,9 @@ def build_food_coaching_data(
         protein_note = _build_protein_note(protein)
         if protein_note:
             notes.append(protein_note)
-            if protein < 100:
+            if protein < LOW_PROTEIN_THRESHOLD:
                 flags.append("low_protein")
-            elif protein >= 130:
+            elif protein >= DAILY_PROTEIN_GOAL_G:
                 flags.append("high_protein")
 
         fiber_note = _build_fiber_note(fiber)
@@ -672,7 +676,7 @@ def build_weekly_health_report(week_rows, title="Weekly health report"):
 
     action_items = []
 
-    if avg_protein is not None and avg_protein < 100:
+    if avg_protein is not None and avg_protein < LOW_PROTEIN_THRESHOLD:
         action_items.append(
             "Set one repeatable protein anchor before 1 PM each day, and make it the same easy choice most weekdays."
         )

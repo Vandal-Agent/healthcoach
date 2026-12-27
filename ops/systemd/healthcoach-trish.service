@@ -1,0 +1,27 @@
+[Unit]
+Description=HealthCoach private isolated account
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=healthcoach-trish
+Group=healthcoach-trish
+WorkingDirectory=/opt/healthcoach-trish/current
+StateDirectory=healthcoach-trish
+StateDirectoryMode=0700
+UMask=0077
+EnvironmentFile=/etc/healthcoach-trish.env
+LoadCredential=google.json:/etc/healthcoach-trish/google.json
+Environment=HEALTH_GOOGLE_JSON_PATH=/run/credentials/healthcoach-trish.service/google.json
+ExecStart=/opt/healthcoach-trish/venv/bin/python /opt/healthcoach-trish/current/isolated_healthcoach.py
+ProtectHome=true
+ProtectSystem=strict
+PrivateTmp=true
+NoNewPrivileges=true
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=20
+
+[Install]
+WantedBy=multi-user.target

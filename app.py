@@ -8,6 +8,7 @@ import math
 import re
 from difflib import SequenceMatcher
 from datetime import date, datetime, timedelta
+from instance_settings import LEGACY_ROOT, storage_root
 
 import gspread
 import pytz
@@ -210,10 +211,13 @@ CHAT_ID = os.getenv("HEALTH_CHAT_ID")
 TELEGRAM_TOKEN = os.getenv("HEALTH_TELEGRAM_TOKEN")
 JSON_PATH = os.getenv("HEALTH_GOOGLE_JSON_PATH")
 
-STATE_FILE = "/home/vandal/bots/healthcoach/logs/state.json"
-LOG_FILE = "/home/vandal/bots/healthcoach/logs/healthcoach.log"
-APPLE_HEALTH_SYNC_FILE = "/home/vandal/bots/healthcoach/logs/apple_health_sync.json"
-GOALS_FILE = "/home/vandal/bots/healthcoach/goals.json"
+INSTANCE_ROOT = storage_root(LEGACY_ROOT)
+STATE_FILE = str(INSTANCE_ROOT / "logs" / "state.json")
+LOG_FILE = str(INSTANCE_ROOT / "logs" / "healthcoach.log")
+APPLE_HEALTH_SYNC_FILE = str(INSTANCE_ROOT / "logs" / "apple_health_sync.json")
+GOALS_FILE = str(INSTANCE_ROOT / "goals.json")
+GOOGLE_SHEET_ID = os.getenv("HEALTH_GOOGLE_SHEET_ID", "").strip()
+ISOLATED_MODE = os.getenv("HEALTH_INSTANCE_MODE") == "isolated"
 MEMORY_START_DATE = os.getenv("HEALTH_MEMORY_START_DATE", "")
 
 SCOPE = [
@@ -1263,13 +1267,22 @@ def send_telegram_msg(
 
 
 def get_gspread_client():
-    creds = ServiceAccountCredentials.from_json_keyfile_name(JSON_PATH, SCOPE)
+    scope = ["https://www.googleapis.com/auth/spreadsheets"] if ISOLATED_MODE else SCOPE
+    creds = ServiceAccountCredentials.from_json_keyfile_name(JSON_PATH, scope)
     return gspread.authorize(creds)
+
+
+def open_health_tracker(client):
+    if GOOGLE_SHEET_ID:
+        return client.open_by_key(GOOGLE_SHEET_ID)
+    if ISOLATED_MODE:
+        raise RuntimeError("Isolated account requires its own spreadsheet ID.")
+    return client.open("Health Tracker")
 
 
 def get_sheet_for_date(target_date):
     client = get_gspread_client()
-    spreadsheet = client.open("Health Tracker")
+    spreadsheet = open_health_tracker(client)
     month = target_date.strftime("%B %Y")
 
     try:
@@ -1691,7 +1704,7 @@ def get_recent_rows_read_only(
     """Read existing Tracker history without creating or migrating sheets."""
     exclude_dates = exclude_dates or set()
     client = get_gspread_client()
-    spreadsheet = client.open("Health Tracker")
+    spreadsheet = open_health_tracker(client)
     rows = []
 
     month_names = []
@@ -28580,7 +28593,7 @@ def telegram_poll_loop():
 @app.route("/webhook", methods=["POST"])
 def webhook():
     data = request.json or {}
-    logging.info("Webhook received: %s", data)
+    logging.info("Health sync received")
 
     now = datetime.now(PACIFIC_TZ)
     sheet = get_current_sheet()
@@ -28623,6 +28636,8 @@ def webhook():
     )
     dietary = safe_float(data.get("dietary_calories"), None)
     protein = safe_float(data.get("protein"), None)
+    if ISOLATED_MODE:
+        dietary = protein = None  # Food Ledger owns nutrition for this account.
     exercise_minutes = parse_nonnegative_health_value(data.get("exercise_minutes"))
     cardio_fitness_raw = data.get("cardio_fitness")
     cardio_fitness_measured_at_raw = data.get(
@@ -28848,6 +28863,8 @@ def webhook():
 
 
 if __name__ == "__main__":
+    if ISOLATED_MODE:
+        raise SystemExit("Use isolated_healthcoach.py for a separate account.")
     os.makedirs("/home/vandal/bots/healthcoach/logs", exist_ok=True)
     os.makedirs("/home/vandal/bots/healthcoach/data", exist_ok=True)
 

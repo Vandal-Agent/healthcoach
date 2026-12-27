@@ -23,13 +23,20 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
                secure=True, mutation_lock=None, sync_status=None, preview=False,
                record_health=None, health_lock=None, photo_reader=None, barcode_lookup=None,
                report_reader=None, restaurant_search=None, restaurant_photo=None,
-               online_food_candidates=None, online_food_detail=None):
+               online_food_candidates=None, online_food_detail=None,
+               health_sync_handler=None, health_sync_token=None):
     if not isinstance(secret, str) or len(secret) < 32 or not isinstance(password_hash, str) or not password_hash.startswith(("scrypt:", "pbkdf2:")):
         raise ValueError("Private HealthCoach requires an independent secret and password hash.")
     if sync is not None and secure and mutation_lock is None:
         raise ValueError("Production food mutations require a shared bot mutation lock.")
     if record_health is not None and secure and (health_lock is None or mutation_lock is None):
         raise ValueError("Production health mutations require shared bot and health locks.")
+    if health_sync_handler is not None or health_sync_token is not None:
+        if (not secure or not callable(health_sync_handler) or
+                not isinstance(health_sync_token, str) or
+                not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", health_sync_token) or
+                health_sync_token == secret or health_lock is None or mutation_lock is None):
+            raise ValueError("Isolated health sync requires HTTPS, a separate token and shared locks.")
     health_lock = health_lock or RLock()
     app = Flask(__name__, template_folder="web_templates", static_folder="web_static")
     from private_web_photo import MemoryUploadRequest, MAX_PHOTO_BODY, register_photo_routes
@@ -134,6 +141,8 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
             return "Invalid request.", request.routing_exception.code
         if secure and not request.is_secure:
             return "Use the private HTTPS address.", 400
+        if request.endpoint == "isolated_health_webhook" and health_sync_handler is not None:
+            return  # The exact POST route checks its own bearer credential.
         if request.endpoint in ("static", "manifest", "login"):
             if request.method == "POST":
                 verify_csrf()
@@ -149,6 +158,19 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
                 request.max_content_length = MAX_PHOTO_BODY
                 request.max_form_parts = 8
             verify_csrf()
+
+    if health_sync_handler is not None:
+        @app.post("/webhook", endpoint="isolated_health_webhook")
+        def isolated_health_webhook():
+            supplied = request.headers.get("Authorization", "")
+            if not compare_digest(supplied.encode("utf-8"), ("Bearer " + health_sync_token).encode("ascii")):
+                return {"status": "unauthorized"}, 401
+            request.max_content_length = 16 * 1024
+            payload = request.get_json(silent=True)
+            if not isinstance(payload, dict) or not payload:
+                return {"status": "invalid_json"}, 400
+            with mutation_lock, health_lock:
+                return health_sync_handler()
 
     @app.after_request
     def headers(response):

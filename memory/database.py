@@ -6,8 +6,10 @@ from datetime import datetime
 from pathlib import Path
 from typing import Final
 
+from instance_settings import storage_root
+
 PROJECT_ROOT: Final[Path] = Path(__file__).resolve().parent.parent
-DATABASE_PATH: Final[Path] = PROJECT_ROOT / "data" / "healthcoach_memory.db"
+DATABASE_PATH: Final[Path] = storage_root(PROJECT_ROOT) / "data" / "healthcoach_memory.db"
 
 SCHEMA_VERSION: Final[int] = 1
 LOGIC_VERSION: Final[str] = "memory_v1_rules_1"

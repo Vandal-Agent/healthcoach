@@ -51,15 +51,29 @@ def make_live_app(bot, env):
         from food.openai_restaurant import search_restaurant_openai, analyze_menu_photo_openai
         restaurant_search = search_restaurant_openai
         restaurant_photo = analyze_menu_photo_openai
+    isolated = env.get("HEALTH_INSTANCE_MODE") == "isolated"
+    if isolated and not env.get("HEALTH_SYNC_TOKEN"):
+        raise ValueError("Isolated health sync token is required.")
     web = create_app(secret=secret,password_hash=password_hash,metrics=metrics,
         sync=bot.sync_food_ledger_totals_to_sheet,mutation_lock=bot.TELEGRAM_UPDATE_LOCK,
         sync_status=bot.format_last_apple_health_sync,secure=True,
         record_health=record_health,health_lock=bot.HEALTH_ROW_LOCK,
         photo_reader=photo_reader, barcode_lookup=barcode_lookup,
         report_reader=make_reports_reader(bot), restaurant_search=restaurant_search,
-        restaurant_photo=restaurant_photo)
+        restaurant_photo=restaurant_photo,
+        health_sync_handler=bot.webhook if isolated else None,
+        health_sync_token=env.get("HEALTH_SYNC_TOKEN") if isolated else None)
     web.config["TRUSTED_HOSTS"] = [host]
     return web
+
+def make_private_server(web, port=5080):
+    from waitress import create_server
+    from private_web_photo import MAX_PHOTO_BODY
+    return create_server(web, host="127.0.0.1", port=port,
+        max_request_body_size=MAX_PHOTO_BODY, inbuf_overflow=MAX_PHOTO_BODY + 64*1024, connection_limit=16,
+        threads=2, trusted_proxy="127.0.0.1",
+        trusted_proxy_headers={"x-forwarded-proto"}, clear_untrusted_proxy_headers=True)
+
 
 def start_private_listener(bot, env):
     """Start only on explicit opt-in; failures do not stop the Telegram service."""
@@ -67,12 +81,7 @@ def start_private_listener(bot, env):
         return None
     try:
         web = make_live_app(bot, env)
-        from waitress import create_server
-        from private_web_photo import MAX_PHOTO_BODY
-        server = create_server(web, host="127.0.0.1", port=5080,
-            max_request_body_size=MAX_PHOTO_BODY, inbuf_overflow=MAX_PHOTO_BODY + 64*1024, connection_limit=16,
-            threads=2, trusted_proxy="127.0.0.1",
-            trusted_proxy_headers={"x-forwarded-proto"}, clear_untrusted_proxy_headers=True)
+        server = make_private_server(web)
         thread = threading.Thread(target=server.run,daemon=True,name="private-healthcoach-web")
         thread.start()
         logging.info("Private HealthCoach web listener started on loopback.")

@@ -1,0 +1,16 @@
+[Unit]
+Description=Verified backup of the isolated HealthCoach databases
+
+[Service]
+Type=oneshot
+User=healthcoach-trish
+Group=healthcoach-trish
+UMask=0077
+StateDirectory=healthcoach-trish
+StateDirectoryMode=0700
+WorkingDirectory=/opt/healthcoach-trish/current
+ExecStart=/opt/healthcoach-trish/venv/bin/python /opt/healthcoach-trish/current/scripts/backup_databases.py --database /var/lib/healthcoach-trish/data/healthcoach_food.db --database /var/lib/healthcoach-trish/data/healthcoach_memory.db --backup-dir /var/lib/healthcoach-trish/backups/databases
+ProtectHome=true
+ProtectSystem=strict
+PrivateTmp=true
+NoNewPrivileges=true

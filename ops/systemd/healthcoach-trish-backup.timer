@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily isolated HealthCoach database backups
+
+[Timer]
+OnCalendar=*-*-* 03:45:00 America/Los_Angeles
+Persistent=true
+Unit=healthcoach-trish-backup.service
+
+[Install]
+WantedBy=timers.target
