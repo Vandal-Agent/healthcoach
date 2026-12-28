@@ -67,7 +67,11 @@ class BodyCompositionStore:
     @staticmethod
     def _read(tab):
         rows = tab.get_all_values()
-        if rows and list(rows[0]) != HEADERS:
+        # gspread may represent a completely blank worksheet as [[]].
+        # Only initialize an entirely empty tab; preserve unexpected content.
+        if not any(cell not in ("", None) for row in rows for cell in row):
+            return []
+        if list(rows[0]) != HEADERS:
             raise ValueError("Unexpected body composition worksheet headers")
         return rows
 
@@ -93,8 +97,9 @@ class BodyCompositionStore:
                         existing.add((row[0], instant.isoformat(timespec="seconds")))
             added = [row for row in candidates if row[:2] not in existing]
             if added:
-                outgoing = ([] if rows else [HEADERS]) + [list(row) for row in added]
-                tab.append_rows(outgoing, value_input_option="RAW")
+                if not rows:
+                    tab.update(range_name="A1:D1", values=[HEADERS], value_input_option="RAW")
+                tab.append_rows([list(row) for row in added], value_input_option="RAW")
             for row in candidates:
                 self._remember(row[:2])
             return len(added)

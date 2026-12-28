@@ -20,6 +20,11 @@ class Tab:
     def __init__(self): self.rows=[]; self.reads=0
     def get_all_values(self): self.reads+=1; return [list(r) for r in self.rows]
     def append_rows(self, rows, **kw): self.rows.extend([list(r) for r in rows])
+    def update(self, *, range_name, values, **kw):
+        assert range_name == "A1:D1"
+        assert len(values) == 1
+        if self.rows: self.rows[0] = list(values[0])
+        else: self.rows.append(list(values[0]))
     def append_row(self,row,**kw): self.rows.append(list(row))
 
 class Spreadsheet:
@@ -71,6 +76,28 @@ class BodyCompositionTests(TestCase):
         self.assertAlmostEqual(s['lean_body_mass_lb']['change'],145.5-143.456789)
         self.assertEqual(s['body_fat_percent']['latest'],25.12345)
         self.assertIsNone(s['body_fat_percent']['change'])
+
+    def test_google_empty_sheet_placeholder_is_initialized(self):
+        from health_body_composition import HEADERS
+        tab=self.sheet.add_worksheet('Body Composition',500,4)
+        tab.rows=[[]]  # Google returns one empty row for a blank sheet.
+        self.assertEqual(self.store.summary(NOW),{})
+        self.assertEqual(self.store.record(READING,NOW),2)
+        self.assertEqual(tab.rows[0],HEADERS)
+        self.assertEqual(len(tab.rows),3)
+        self.assertEqual(self.store.record(READING,NOW),0)
+
+    def test_nonblank_unexpected_header_never_overwritten(self):
+        tab=self.sheet.add_worksheet('Body Composition',500,4)
+        tab.rows=[['Existing content'],['Keep this too']]
+        with self.assertRaises(ValueError): self.store.record(READING,NOW)
+        self.assertEqual(tab.rows,[['Existing content'],['Keep this too']])
+
+    def test_empty_row_with_nonempty_data_below_is_not_overwritten(self):
+        tab=self.sheet.add_worksheet('Body Composition',500,4)
+        tab.rows=[[],['existing']]
+        with self.assertRaises(ValueError): self.store.record(READING,NOW)
+        self.assertEqual(tab.rows,[[],['existing']])
 
     def test_independent_spreadsheets_and_no_write_on_read(self):
         from health_body_composition import BodyCompositionStore
