@@ -77,23 +77,39 @@ def _exists(connection):
     ).fetchone() is not None
 
 
-def read_workout_completions(start, end):
-    """Inclusive range; absent catalog table is an empty, non-mutating read."""
-    start, end = _date(start), _date(end)
-    if start > end:
+def _read_checkoffs(connection,start,end):
+    if not _exists(connection):
+        return {}
+    rows = connection.execute(
+        "SELECT day, kind FROM daily_workout_completions WHERE day BETWEEN ? AND ? ORDER BY day",
+        (start.isoformat(), end.isoformat()),
+    ).fetchall()
+    result = {}
+    for row in rows:
+        if row["kind"] not in _KINDS:
+            raise ValueError("Unexpected workout completion value.")
+        result[_date(row["day"])] = row["kind"]
+    return result
+
+
+def read_daily_checkoffs(start,end):
+    """Original independent workout/recovery check-offs."""
+    start,end=_date(start),_date(end)
+    if start>end:
         raise ValueError("Workout date range is reversed.")
     with _connection() as connection:
-        if not _exists(connection):
-            return {}
-        rows = connection.execute(
-            "SELECT day, kind FROM daily_workout_completions WHERE day BETWEEN ? AND ? ORDER BY day",
-            (start.isoformat(), end.isoformat()),
-        ).fetchall()
-        result = {}
-        for row in rows:
-            if row["kind"] not in _KINDS:
-                raise ValueError("Unexpected workout completion value.")
-            result[_date(row["day"])] = row["kind"]
+        return _read_checkoffs(connection,start,end)
+
+
+def read_workout_completions(start, end):
+    """Inclusive effective completion; either source awards the existing points once."""
+    from food.strength_training import completion_days
+    start,end=_date(start),_date(end)
+    if start>end:
+        raise ValueError("Workout date range is reversed.")
+    with _connection() as connection:
+        result=_read_checkoffs(connection,start,end)
+        result.update({day:"workout" for day in completion_days(connection,start,end)})
         return result
 
 

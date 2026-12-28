@@ -5,11 +5,16 @@
 <progress value="{{ game.score.total }}" max="100" aria-label="Daily points"></progress>
 {% if not game.score.complete %}<p class="muted">Some data is still pending; incomplete days aren't ranked.</p>{% endif %}
 <p><a class="quiet" href="{{ url_for('score_settings') }}">Scoring settings</a></p><details><summary>Points breakdown</summary><ul class="game-parts">{% for part in game.score.parts %}<li><div class="row"><b>{{ part.label }}</b><b>{{ 'Pending' if part.points is none else part.points ~ ' / ' ~ part.maximum }}</b></div><small>{{ part.detail }}</small></li>{% endfor %}</ul></details>
-<div class="workout-box"><h3>Workout of the day</h3><p><a href="{{ game.workout.url }}" target="_blank" rel="noopener noreferrer">{{ game.workout.title }} ↗</a></p><p class="muted">{{ game.workout.category }} · {{ game.workout.duration }} · No equipment</p>
-{% if game.completion == 'workout' %}<p class="workout-done">✓ Workout completed · 20 points</p>{% elif game.completion=='recovery' %}<p class="workout-done">✓ Recovery completed · 20 points</p>{% elif game.available %}<p class="muted">Not checked off</p>{% else %}<p class="muted">Workout tracking unavailable</p>{% endif %}
-{% if game.action %}
+<div class="workout-box"><h3>{% if game.strength_plan %}Tower 200 strength training{% else %}Workout of the day{% endif %}</h3>
+{% if game.strength_plan %}<p><b>Day {{ game.strength_plan.number }} · {{ game.strength_plan.title }}</b> · 20–30 min at your pace</p>
+<p><a class="button" href="{{ url_for('strength_training', day=day) }}">{{ 'View workout' if day != current else 'Open strength workout' }}</a></p>
+{% if game.strength and game.strength.completed %}<p class="workout-done">✓ Strength workout completed · 20 points</p>{% elif game.strength %}<p class="muted">Strength progress saved; not completed.</p>{% endif %}
+<details><summary>Workout of the day / recovery alternative</summary>
+{% else %}<p><a class="quiet" href="{{ url_for('strength_training', day=day) }}">Tower 200 schedule &amp; history</a></p>{% endif %}<p><a href="{{ game.workout.url }}" target="_blank" rel="noopener noreferrer">{{ game.workout.title }} ↗</a></p><p class="muted">{{ game.workout.category }} · {{ game.workout.duration }} · No equipment</p>
+{% if game.checkoff == 'workout' %}<p class="workout-done">✓ Workout completed · {{ 'No extra points' if game.strength and game.strength.completed else '20 points' }}</p>{% elif game.checkoff=='recovery' %}<p class="workout-done">✓ Recovery completed · {{ 'No extra points' if game.strength and game.strength.completed else '20 points' }}</p>{% elif game.strength and game.strength.completed %}<p class="muted">Daily points already earned through strength training.</p>{% elif game.available %}<p class="muted">Not checked off</p>{% else %}<p class="muted">Workout tracking unavailable</p>{% endif %}
+{% if game.action and (not game.strength or not game.strength.completed or game.checkoff) %}
 <form method="post" action="{{ url_for('workout_complete') }}"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="action" value="{{ game.action }}"><input type="hidden" name="day" value="{{ day }}">
-{% if game.completion %}<button class="quiet" name="kind" value="undo">Undo check-off</button>{% else %}<div class="meal-picker"><button class="primary" name="kind" value="workout">✓ Completed</button><button class="primary" name="kind" value="recovery">Easier / recovery</button></div><small>Choose either after doing a suitable activity or taking planned recovery. Same points, once per day. Move at your own pace, rest when needed.</small>{% endif %}</form>
-{% endif %}</div>
+{% if game.checkoff %}<button class="quiet" name="kind" value="undo">Undo check-off</button>{% else %}<div class="meal-picker"><button class="primary" name="kind" value="workout">✓ Completed</button><button class="primary" name="kind" value="recovery">Easier / recovery</button></div><small>Choose either after doing a suitable activity or taking planned recovery. Same points, once per day. Move at your own pace, rest when needed.</small>{% endif %}</form>
+{% endif %}{% if game.strength_plan %}</details>{% endif %}</div>
 {% else %}<p class="muted">Daily scoring begins December 26, 2026.</p>{% endif %}
 </section>

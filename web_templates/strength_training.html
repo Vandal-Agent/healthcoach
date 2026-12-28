@@ -1,0 +1,31 @@
+{% extends "base.html" %}{% block content %}
+<a class="back" href="{{ url_for('home',day=day) }}#daily-game">← Daily challenge</a>
+<p class="eyebrow">PERSONAL STRENGTH TRAINING</p><h1>Tower 200</h1>
+<p>{{ day.strftime('%A, %B %d, %Y') }} · One shared routine, your own recorded progress.</p>
+<section class="card"><h2>Four-workout rotation</h2>
+{% for name,title in schedule %}<div class="row"><span>{{ name }}</span><b>{{ title }}</b></div>{% endfor %}
+<p class="muted">Aim for four sessions a week when it suits you. There are no fixed weekdays. Your next workout advances only after you finish one; take recovery days as needed.</p></section>
+{% if plan %}
+<section class="card"><h2>Day {{ plan.number }} · {{ plan.title }}</h2>
+<p>20–30 minutes at your pace. Warm up for five minutes. Start with 1–2 sets of 8–12 controlled reps, resting 60–90 seconds between sets. Use the lightest comfortable setting; do not train to failure. If both sessions feel easy with good form at 12 reps, consider a small resistance increase next time. For one-sided movements, record reps per side. Skip any unsuitable exercise.</p>
+<p class="muted">Inspect the door, anchors, bands, and handles before each session. Secure the door according to the equipment instructions; never use worn equipment or a loose anchor. Stop for pain, dizziness, or unusual symptoms. Recovery earns the same daily points.</p>
+{% if session_record and session_record.completed %}<p class="workout-done">✓ Strength workout completed · daily workout points count once.</p>{% elif session_record %}<p class="muted">Progress saved, not marked complete.</p>{% endif %}
+{% if action %}<form method="post" action="{{ url_for('strength_training') }}"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="action" value="{{ action }}"><input type="hidden" name="day" value="{{ day }}">{% endif %}
+{% for exercise in plan.exercises %}
+{% set logged = session_record.sets.get(exercise.id) if session_record else none %}{% set previous=last.get(exercise.id) %}
+<div class="food"><h3>{{ loop.index }}. {{ exercise.name }}</h3><p>{{ exercise.instruction }}</p>
+{% if previous %}<p class="muted">Last recorded {{ previous.day }}: {{ previous.resistance }} · {{ previous.reps|join(' / ') }} reps</p>{% else %}<p class="muted">No previous sets recorded.</p>{% endif %}
+{% if action %}<label>Resistance (color / bodyweight)<input name="resistance-{{ exercise.id }}" maxlength="48" placeholder="e.g. Gray, bodyweight" value="{{ logged.resistance if logged else '' }}"></label>
+<div class="strength-sets">{% for i in range(1,4) %}<label>Set {{ i }} reps<input type="number" inputmode="numeric" name="rep-{{ exercise.id }}-{{ i }}" min="1" max="50" step="1" value="{{ logged.reps[i-1] if logged and logged.reps|length >= i else '' }}"></label>{% endfor %}</div>
+{% elif logged %}<p>{{ logged.resistance }} · {{ logged.reps|join(' / ') }} reps</p>{% endif %}
+</div>{% endfor %}
+{% if action %}<p class="muted">Leave skipped exercises blank. Record at least one performed exercise to mark the workout complete. Save progress without completing, or finish when you're done.</p>
+<div class="meal-picker"><button name="kind" value="save">Save progress</button><button class="primary" name="kind" value="finish">✓ Finish workout</button></div>
+{% if session_record and session_record.completed %}<button class="quiet" name="kind" value="reopen" formnovalidate>Reopen workout (keep saved sets)</button>{% endif %}</form>
+{% else %}<p class="muted">This workout is read-only.</p>{% endif %}
+</section>
+{% else %}<section class="card"><h2>No strength session recorded</h2><p>Open your current workout whenever you are ready. You can also take planned recovery or choose the optional daily workout.</p><a href="{{ url_for('home',day=day) }}#daily-game">Daily workout / recovery</a></section>{% endif %}
+<section class="card"><h2>Personal workout history</h2>
+<p class="muted">Last 30 recorded sessions through this date. Compare your resistance and reps, not anyone else's.</p>
+{% for record in recent %}<div class="row food"><a href="{{ url_for('strength_training',day=record.day) }}">{{ record.day }} · Day {{ record.number }}</a><span>{{ 'Completed' if record.completed else 'In progress' }} · {{ record.sets|length }} exercises</span></div>{% else %}<p>No sessions recorded yet.</p>{% endfor %}</section>
+{% endblock %}

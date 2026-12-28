@@ -5,7 +5,8 @@ from flask import abort, flash, redirect, render_template, request, url_for
 
 from food.daily_score import leaderboard_summary
 from food.daily_coaching import number
-from food.daily_workouts import workout_for_day, read_workout_completions, set_workout_completion
+from food.daily_workouts import workout_for_day, read_workout_completions, read_daily_checkoffs, set_workout_completion
+from food.strength_training import plan_for_day, read_session
 from food.game_history import SCORE_START, score_with_state, build_game_history
 from food.score_targets import load_targets_for_day, validate_targets, save_targets
 
@@ -15,15 +16,19 @@ def game_state(day, current, entries, readings, writable, issue):
     available = True
     try:
         completion = read_workout_completions(day, day).get(day)
+        checkoff = read_daily_checkoffs(day, day).get(day)
+        strength = read_session(day)
+        strength_plan = plan_for_day(day) if day == current or strength else None
     except Exception:
-        available, completion = False, None
+        available, completion, checkoff, strength, strength_plan = False, None, None, None, None
     try:
         targets = load_targets_for_day(day)
     except Exception:
         targets = None
     return {"workout": workout_for_day(day), "completion": completion,
+            "checkoff": checkoff, "strength": strength, "strength_plan": strength_plan,
             "available": available, "score": score_with_state(entries, readings, completion, available, targets),
-            "action": issue(("workout", str(day), completion)) if writable and available and day == current else None}
+            "action": issue(("workout", str(day), checkoff)) if writable and available and day == current else None}
 
 
 def register_game_routes(app, *, today, selected_day, reader, writable, issue, consume, mutation_lock):
@@ -39,7 +44,7 @@ def register_game_routes(app, *, today, selected_day, reader, writable, issue, c
             abort(400, "Choose workout, recovery, or undo.")
         with mutation_lock:
             try:
-                previous = read_workout_completions(day, day).get(day)
+                previous = read_daily_checkoffs(day, day).get(day)
             except Exception:
                 abort(503, "Workout tracking is unavailable.")
             consume(("workout", str(day), previous))

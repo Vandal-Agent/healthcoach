@@ -574,6 +574,9 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
     from private_web_game import register_game_routes
     register_game_routes(app, today=today, selected_day=selected_day, reader=report_reader,
         writable=sync is not None, issue=issue, consume=consume, mutation_lock=mutation_lock)
+    from private_web_strength import register_strength_routes
+    register_strength_routes(app, today=today, selected_day=selected_day,
+        writable=sync is not None, issue=issue, consume=consume, mutation_lock=mutation_lock)
     from private_web_reports import register_report_routes
     register_report_routes(app, reader=report_reader, today=today)
     from private_web_adaptive_coaching import register_adaptive_coaching_routes

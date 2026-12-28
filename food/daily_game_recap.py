@@ -2,6 +2,7 @@
 from datetime import timedelta
 
 from food.daily_workouts import workout_for_day
+from food.strength_training import PROGRAM_START
 
 GAME_URL = "https://healthcoach.tcpbotlab.com/#daily-game"
 
@@ -46,8 +47,12 @@ def format_game_recap(*, today, rows) -> str:
     lines.append(f"90-day best score: {max(eligible)}/100." if eligible
                  else "90-day best score: not yet available.")
     workout = workout_for_day(today)
+    lines.append("")
+    if today >= PROGRAM_START:
+        lines.extend(["Tower 200: open your next workout if today is a strength day (20–30 min at your pace).",
+                      "https://healthcoach.tcpbotlab.com/strength",
+                      "Optional alternative:"])
     lines.extend([
-        "",
         f"Today's {'recovery' if workout['category']=='recovery' else 'workout'}: {workout['title']} ({workout['duration']}).",
         workout["url"],
         "Choose a comfortable workout or recovery; both earn equal credit.",
