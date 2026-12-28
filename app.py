@@ -1280,6 +1280,13 @@ def open_health_tracker(client):
     return client.open("Health Tracker")
 
 
+from health_body_composition import BodyCompositionStore, BODY_FIELDS
+
+BODY_COMPOSITION_STORE = BodyCompositionStore(lambda: open_health_tracker(get_gspread_client()))
+
+def read_body_composition():
+    return BODY_COMPOSITION_STORE.summary(datetime.now(PACIFIC_TZ))
+
 def get_sheet_for_date(target_date):
     client = get_gspread_client()
     spreadsheet = open_health_tracker(client)
@@ -28592,10 +28599,39 @@ def telegram_poll_loop():
 
 @app.route("/webhook", methods=["POST"])
 def webhook():
-    data = request.json or {}
+    # Only the exact private Flask route reaches this handler after validating
+    # its HTTPS host and independent bearer credential. The ordinary Flask
+    # endpoint remains temporarily available for existing legacy shortcuts.
+    private_sync = request.endpoint == "isolated_health_webhook"
+    if not private_sync and os.getenv("HEALTH_LEGACY_WEBHOOK_DISABLED") == "1":
+        return {"status": "unauthorized"}, 401
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return {"status": "invalid_json"}, 400
+    body_supplied = bool(BODY_FIELDS.intersection(data))
+    if body_supplied and not private_sync:
+        return {"status": "unauthorized"}, 401
     logging.info("Health sync received")
 
     now = datetime.now(PACIFIC_TZ)
+    body_failed = False
+    added = 0
+    if body_supplied:
+        try:
+            added = BODY_COMPOSITION_STORE.record(data, now)
+        except Exception:
+            logging.warning("Body composition storage unavailable")
+            body_failed = True
+        # A scale-only request does not create or change a daily tracker row.
+        daily_fields = {"steps", "total_calories", "active_calories", "sleep_hours", "rhr", "weight", "hrv",
+                        "dietary_calories", "protein", "exercise_minutes", "cardio_fitness", "walking_heart_rate_average",
+                        "blood_pressure_systolic", "blood_pressure_diastolic"}
+        if not daily_fields.intersection(data):
+            if body_failed:
+                return {"status": "body_composition_unavailable"}, 503
+            if added:
+                save_last_apple_health_sync(now)
+            return {"status": "ok"}, 200
     sheet = get_current_sheet()
 
     timestamp = now.strftime("%m/%d/%Y %I:%M %p")
@@ -28859,6 +28895,8 @@ def webhook():
     )):
         save_last_apple_health_sync(now)
 
+    if body_failed:
+        return {"status": "body_composition_unavailable"}, 503
     return {"status": "ok"}, 200
 
 

@@ -52,7 +52,8 @@ def make_live_app(bot, env):
         restaurant_search = search_restaurant_openai
         restaurant_photo = analyze_menu_photo_openai
     isolated = env.get("HEALTH_INSTANCE_MODE") == "isolated"
-    if isolated and not env.get("HEALTH_SYNC_TOKEN"):
+    sync_token = env.get("HEALTH_SYNC_TOKEN")
+    if (isolated or env.get("HEALTH_LEGACY_WEBHOOK_DISABLED") == "1") and not sync_token:
         raise ValueError("Isolated health sync token is required.")
     web = create_app(secret=secret,password_hash=password_hash,metrics=metrics,
         sync=bot.sync_food_ledger_totals_to_sheet,mutation_lock=bot.TELEGRAM_UPDATE_LOCK,
@@ -61,8 +62,9 @@ def make_live_app(bot, env):
         photo_reader=photo_reader, barcode_lookup=barcode_lookup,
         report_reader=make_reports_reader(bot), restaurant_search=restaurant_search,
         restaurant_photo=restaurant_photo,
-        health_sync_handler=bot.webhook if isolated else None,
-        health_sync_token=env.get("HEALTH_SYNC_TOKEN") if isolated else None)
+        health_sync_handler=bot.webhook if sync_token else None,
+        health_sync_token=sync_token or None,
+        body_composition_reader=getattr(bot,"read_body_composition",None))
     web.config["TRUSTED_HOSTS"] = [host]
     return web
 

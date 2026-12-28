@@ -12,4 +12,17 @@
 <label for="weight">Weight (lbs)</label><input id="weight" name="value" type="number" inputmode="decimal" min="50" max="700" step="any" placeholder="240.5" required autocomplete="off">
 <button class="primary">Save weight</button></form></section>
 <p class="muted">Leave either blank if you have no reading. Saving replaces only that measurement for today and updates the same Health Tracker used by Telegram.</p>
+{% if composition_enabled %}
+<section class="card"><h2>Body composition</h2>
+{% if composition is none %}<p class="muted">Body composition unavailable. Try again later.</p>
+{% else %}
+{% for key, label, unit, change_unit in [("lean_body_mass_lb", "Lean body mass", "lb", "lb"), ("body_fat_percent", "Body fat", "%", "percentage points")] %}
+{% set reading = composition.get(key) %}<h3>{{ label }}</h3>
+{% if reading %}<p><b>{{ '%.1f'|format(reading.latest) }} {{ unit }}</b> · measured {{ reading.date_label }}</p>
+{% if reading.change is not none %}<p class="muted">30-day recorded change: {{ '%+.1f'|format(reading.change) }} {{ change_unit }} ({{ reading.count }} readings)</p>{% else %}<p class="muted">Not enough recent readings for a trend.</p>{% endif %}
+{% else %}<p class="muted">Not recorded</p>{% endif %}
+{% endfor %}
+<p class="muted">Scale estimates can fluctuate with hydration. Lean mass includes more than muscle. These are private trends, not health scores or targets.</p>
+{% endif %}</section>
+{% endif %}
 {% endblock %}

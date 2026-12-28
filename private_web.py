@@ -24,7 +24,7 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
                record_health=None, health_lock=None, photo_reader=None, barcode_lookup=None,
                report_reader=None, restaurant_search=None, restaurant_photo=None,
                online_food_candidates=None, online_food_detail=None,
-               health_sync_handler=None, health_sync_token=None):
+               health_sync_handler=None, health_sync_token=None, body_composition_reader=None):
     if not isinstance(secret, str) or len(secret) < 32 or not isinstance(password_hash, str) or not password_hash.startswith(("scrypt:", "pbkdf2:")):
         raise ValueError("Private HealthCoach requires an independent secret and password hash.")
     if sync is not None and secure and mutation_lock is None:
@@ -36,7 +36,7 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
                 not isinstance(health_sync_token, str) or
                 not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", health_sync_token) or
                 health_sync_token == secret or health_lock is None or mutation_lock is None):
-            raise ValueError("Isolated health sync requires HTTPS, a separate token and shared locks.")
+            raise ValueError("Health sync requires HTTPS, a separate token and shared locks.")
     health_lock = health_lock or RLock()
     app = Flask(__name__, template_folder="web_templates", static_folder="web_static")
     from private_web_photo import MemoryUploadRequest, MAX_PHOTO_BODY, register_photo_routes
@@ -316,7 +316,14 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
         if sleep is not None:
             minutes = round(sleep * 60)
             sleep_text = f"{minutes // 60}h {minutes % 60:02d}m"
-        return render_template("health.html", day=day, readings=readings, actions=actions, sleep_text=sleep_text)
+        composition = None
+        if body_composition_reader is not None:
+            try:
+                composition = body_composition_reader()
+            except Exception:
+                pass  # A separate optional report never blocks sleep/weight entry.
+        return render_template("health.html", day=day, readings=readings, actions=actions, sleep_text=sleep_text,
+                               composition=composition, composition_enabled=body_composition_reader is not None)
 
     @app.post("/health/<kind>")
     def save_health(kind):
