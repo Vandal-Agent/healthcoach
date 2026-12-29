@@ -192,6 +192,7 @@ def save_barcode_mapping(
     *,
     barcode: str | int,
     food_id: int,
+    replace: bool = True,
 ) -> dict[str, Any]:
     """Create or refresh one permanent barcode-to-Food mapping."""
     initialize_database()
@@ -215,6 +216,11 @@ def save_barcode_mapping(
 
         if food is None:
             raise ValueError(f"Food not found: {food_id}")
+
+        if not replace:
+            existing = connection.execute("SELECT food_id FROM barcode_mappings WHERE barcode_key=?", (barcode_key,)).fetchone()
+            if existing is not None and existing["food_id"] != int(food_id):
+                raise ValueError("Barcode already belongs to another saved food.")
 
         connection.execute(
             """

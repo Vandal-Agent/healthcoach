@@ -1,0 +1,12 @@
+.recipe-food-option{display:block;width:100%;text-align:left;margin:.3rem 0;padding:.65rem .8rem;border:1px solid #c5d4ce;border-radius:10px;background:#fff;color:#183c32;font:inherit}
+.recipe-food-option small,.recipe-food-option strong{display:block}
+.recipe-food-option small{color:#425a51;font-size:.83rem}
+.recipe-chosen p{margin:.2rem 0 .45rem}
+.recipe-nutrient-list{display:grid;grid-template-columns:1fr auto;gap:.3rem .75rem;margin:.75rem 0}
+.recipe-nutrient-list dd{margin:0;font-weight:600}
+#recipe-picker-status{min-height:1.2em}
+#recipe-picker{scroll-margin-top:70px}
+#recipe-scanner{margin-top:.75rem}
+.recipe-results{max-height:290px;overflow-y:auto}
+.recipe-food-option,#recipe-provider-results button{white-space:normal;overflow-wrap:anywhere;max-width:100%}
+#recipe-provider-results label input[type=checkbox]{width:22px;min-height:22px;vertical-align:middle;margin-right:.4rem}

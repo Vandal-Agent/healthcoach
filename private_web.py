@@ -614,7 +614,8 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
         mutation_lock=mutation_lock, writable=sync is not None)
     register_recipe_routes(app, writable=sync is not None, today=today,
         selected_day=selected_day, meal_value=meal_value, issue=issue,
-        consume=consume, mutation_lock=mutation_lock, sync_after=sync_after)
+        consume=consume, mutation_lock=mutation_lock, sync_after=sync_after,
+        candidate_reader=online_food_candidates,detail_reader=online_food_detail)
 
     @app.errorhandler(400)
     @app.errorhandler(403)

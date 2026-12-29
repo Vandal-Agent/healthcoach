@@ -51,11 +51,13 @@ def full_links(recipe, linked):
 
 
 def ingredient_choices():
-    active_ids = {int(row["food_id"]) for row in finder.list_food_locations()
-                  if row.get("verification_source") != "archived_user_food"}
+    locations = {int(row["food_id"]): row for row in finder.list_food_locations()
+                 if row.get("verification_source") != "archived_user_food"}
     candidates = recipes.list_recipe_ingredient_foods()
-    return {int(row["food_id"]): row for row in candidates
-            if int(row["food_id"]) in active_ids
+    return {int(row["food_id"]): {**row, "aliases": locations[int(row["food_id"])].get("aliases") or "",
+                                     "pantry_count": locations[int(row["food_id"])].get("pantry_count") or 0}
+            for row in candidates
+            if int(row["food_id"]) in locations
             and all(isinstance(row.get(field),(int,float)) and isfinite(row[field]) and row[field]>=0
                     for field in recipes.NUTRIENT_FIELDS)
             and isinstance(row.get("serving_amount"),(int,float))
@@ -83,7 +85,7 @@ def assert_name_available(name):
         abort(409, "A saved recipe already uses that name. Choose a different name.")
 
 
-def read_draft(recipe, choices):
+def read_draft(recipe, choices, *, versioned=False):
     if recipe is None:
         name = request.form.get("name","").strip()
         meal_type = request.form.get("meal_type","")
@@ -104,8 +106,11 @@ def read_draft(recipe, choices):
     amounts = request.form.getlist("amount")
     if len(ids)!=len(amounts) or not 1<=len(ids)<=MAX_INGREDIENTS:
         abort(400,"Choose up to 30 ingredients.")
+    versions = request.form.getlist("ingredient_version") if versioned else [""] * len(ids)
+    if len(versions)!=len(ids):
+        abort(400,"Choose each ingredient and its saved nutrition version.")
     ingredients=[]
-    for raw_id,amount in zip(ids,amounts):
+    for raw_id,amount,version in zip(ids,amounts,versions):
         amount = amount.strip()
         if not raw_id and not amount:
             continue
@@ -117,6 +122,8 @@ def read_draft(recipe, choices):
             abort(400,"Choose an available saved ingredient.")
         if food_id not in choices:
             abort(409,"An ingredient is no longer available with complete nutrition. Refresh and choose again.")
+        if versioned and version != str(choices[food_id]["nutrition_version_id"]):
+            abort(409,"An ingredient changed. Review its current saved nutrition before continuing.")
         try:
             ingredient=recipes.prepare_recipe_ingredient(
                 food_id=food_id, nutrition_version_id=choices[food_id]["nutrition_version_id"],
@@ -141,11 +148,15 @@ def read_draft(recipe, choices):
 
 
 def register_recipe_routes(app, *, writable, today, selected_day, meal_value, issue, consume,
-                           mutation_lock, sync_after):
+                           mutation_lock, sync_after, candidate_reader=None, detail_reader=None):
     """Use parent app's authentication, CSRF, one-use actions and shared lock."""
     def check_writable():
         if not writable:
             abort(403,"Recipe management is not configured.")
+
+    from private_web_recipe_picker import register_picker_routes
+    register_picker_routes(app,writable=writable,issue=issue,consume=consume,mutation_lock=mutation_lock,
+                           choices_reader=ingredient_choices,candidate_reader=candidate_reader,detail_reader=detail_reader)
 
     @app.get("/recipes")
     def recipes_list():
@@ -187,9 +198,11 @@ def register_recipe_routes(app, *, writable, today, selected_day, meal_value, is
                     abort(409,"This recipe exceeds the web editor's 30-ingredient limit. View or log the existing recipe instead.")
                 rows+= [{"food_id":None,"amount":"","name":"","version_changed":False} for _ in range(max(0,min(3,MAX_INGREDIENTS)-len(rows)))]
                 return render_template("recipe_editor.html",recipe=recipe,choices=choices,rows=rows,
-                                       max_ingredients=MAX_INGREDIENTS,action=issue(binding))
-            draft=read_draft(recipe,choices)
-            consume(binding)
+                                       max_ingredients=MAX_INGREDIENTS,action=issue(binding),
+                                       ui_action=issue(("recipe-form-ui",recipe_id,recipe_stamp)))
+            versioned=request.form.get("editor_mode")=="versioned"
+            draft=read_draft(recipe,choices,versioned=versioned)
+            consume(("recipe-form-ui",recipe_id,recipe_stamp) if versioned else binding)
             confirm_binding=("recipe-confirm",recipe_id,recipe_stamp,stamp(draft))
             token=issue(confirm_binding)
         return render_template("recipe_review.html",recipe=recipe,draft=draft,action=token,nutrients=NUTRIENTS)
@@ -269,7 +282,8 @@ def register_recipe_routes(app, *, writable, today, selected_day, meal_value, is
             binding=("recipe-form",None,stamp((None,[])),choices_stamp(choices))
             action=issue(binding)
         return render_template("recipe_editor.html",recipe=None,choices=choices,rows=rows,
-            max_ingredients=MAX_INGREDIENTS,action=action,imported=True)
+            max_ingredients=MAX_INGREDIENTS,action=action,imported=True,
+            ui_action=issue(("recipe-form-ui",None,stamp((None,[])))))
 
     @app.route("/recipes/new",methods=["GET","POST"])
     def recipe_create():
