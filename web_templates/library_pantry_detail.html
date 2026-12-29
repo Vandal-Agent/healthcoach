@@ -1,6 +1,8 @@
 {% extends "base.html" %}
 {% from "library_forms.html" import hidden, pantry_organization %}
 {% block content %}
+{% if shared_household %}<p class="muted">Shared household catalog: changes are visible in both accounts. Food diaries and health information stay private.</p>{% endif %}
+
 <a class="back" href="{{ url_for('library_view',kind='pantry') }}">← My Pantry</a>
 <h1>{{ item.display_name }}</h1><p>{{ food_categories.get(item.food_category,'Unsorted') }} · {{ storage_areas.get(item.storage_area,'Unsorted') }}</p>
 <section class="card"><h2>Linked nutrition</h2>

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import sqlite3
 from datetime import datetime
@@ -19,11 +20,36 @@ SCHEMA_VERSION: Final[int] = 14
 class ClosingConnection(sqlite3.Connection):
     """Close the database when a with block finishes."""
 
+    def commit(self):
+        if getattr(self, "_household_lock", None):
+            from food.shared_catalog import publish
+            return publish(self)
+        return super().commit()
+
     def __exit__(self, exc_type, exc_value, traceback):
         try:
+            if getattr(self, "_household_lock", None):
+                if exc_type is None:
+                    self.commit()
+                else:
+                    self.rollback()
+                return False
             return super().__exit__(exc_type, exc_value, traceback)
         finally:
             self.close()
+
+    def close(self):
+        try:
+            super().close()
+        finally:
+            shared = getattr(self, "_household_shared", None)
+            if shared:
+                shared.close()
+                self._household_shared = None
+            lock = getattr(self, "_household_lock", None)
+            if lock:
+                lock.close()
+                self._household_lock = None
 
 
 def current_timestamp() -> str:
@@ -40,10 +66,21 @@ def get_connection(
     connection = sqlite3.connect(
         database_path,
         factory=ClosingConnection,
+        uri=True,
     )
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys = ON")
 
+    try:
+        from food.shared_catalog import attach_catalog, is_migrated
+        shared = os.environ.get("HEALTH_SHARED_CATALOG_PATH", "").strip()
+        if shared and Path(database_path).resolve() == Path(DATABASE_PATH).resolve():
+            attach_catalog(connection, shared)
+        elif is_migrated(connection):
+            raise ValueError("Household catalog configured database requires shared storage.")
+    except Exception:
+        connection.close()
+        raise
     return connection
 
 

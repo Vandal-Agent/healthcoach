@@ -1,0 +1,8 @@
+[Unit]
+Description=Verified coherent backup of HealthCoach household and separate food databases
+
+[Service]
+Type=oneshot
+User=root
+UMask=0077
+ExecStart=/home/vandal/bots/healthcoach/venv/bin/python /home/vandal/bots/healthcoach/scripts/backup_household_catalog.py --primary /home/vandal/bots/healthcoach/data/healthcoach_food.db --secondary /var/lib/healthcoach-trish/data/healthcoach_food.db --shared /var/lib/healthcoach-household/catalog.db --output /var/backups/healthcoach-household

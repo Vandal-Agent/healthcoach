@@ -2,6 +2,7 @@
 from collections import OrderedDict
 from datetime import datetime, timedelta
 from math import isfinite
+import os
 import re
 from secrets import token_urlsafe, compare_digest
 from threading import RLock
@@ -133,6 +134,7 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
     def common():
         return {"csrf":csrf, "preview":preview, "writable":sync is not None, "meals":MEALS,
                 "health_writable":record_health is not None, "photo_enabled":photo_reader is not None,
+                "shared_household":bool(os.environ.get("HEALTH_SHARED_CATALOG_PATH","").strip()),
                 "fmt":lambda x: "Not recorded" if x is None else f"{float(x):,.1f}".rstrip("0").rstrip(".")}
 
     @app.before_request

@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily coherent HealthCoach household backup
+
+[Timer]
+OnCalendar=*-*-* 03:55:00
+Persistent=true
+Unit=healthcoach-household-backup.service
+
+[Install]
+WantedBy=timers.target

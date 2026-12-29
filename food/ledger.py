@@ -188,16 +188,17 @@ def add_quick_calorie_entry(*, entry_date, meal_category, name, calories, protei
         raise ValueError("Protein must be between 0 and 10000 grams.")
     initialize_database()
     timestamp=current_timestamp()
+    from food.shared_catalog import private_id
     with get_connection(DATABASE_PATH) as connection:
         connection.execute("BEGIN IMMEDIATE")
         anchor=connection.execute("SELECT * FROM foods WHERE search_key=?",(QUICK_CALORIE_KEY,)).fetchone()
         if anchor is None:
             food_id=connection.execute("""
-                INSERT INTO foods (search_key,canonical_name,food_type,serving_description,serving_amount,
+                INSERT INTO foods (food_id,search_key,canonical_name,food_type,serving_description,serving_amount,
                     serving_unit,verification_status,verification_source,created_at,updated_at)
-                VALUES (?, 'Internal quick calorie diary', 'food', 'Internal diary snapshot', 1,
+                VALUES (?, ?, 'Internal quick calorie diary', 'food', 'Internal diary snapshot', 1,
                     'diary entry','unverified',?,?,?)
-                """,(QUICK_CALORIE_KEY,QUICK_CALORIE_SOURCE,timestamp,timestamp)).lastrowid
+                """,(private_id(connection,"foods","food_id"),QUICK_CALORIE_KEY,QUICK_CALORIE_SOURCE,timestamp,timestamp)).lastrowid
         else:
             if anchor["verification_source"]!=QUICK_CALORIE_SOURCE or anchor["active_nutrition_version_id"] is not None:
                 raise RuntimeError("Internal quick entry anchor is unavailable.")
@@ -205,10 +206,10 @@ def add_quick_calorie_entry(*, entry_date, meal_category, name, calories, protei
         version=connection.execute("SELECT COALESCE(MAX(version_number),0)+1 FROM nutrition_versions WHERE food_id=?",
                                    (food_id,)).fetchone()[0]
         version_id=connection.execute("""
-            INSERT INTO nutrition_versions (food_id,version_number,calories,protein_g,serving_amount,serving_unit,
+            INSERT INTO nutrition_versions (nutrition_version_id,food_id,version_number,calories,protein_g,serving_amount,serving_unit,
                 verification_status,verification_source,source_item_id,created_at)
-            VALUES (?,?,?,?,1,'diary entry','estimated',?,?,?)
-            """,(food_id,version,calories,protein_g,QUICK_CALORIE_SOURCE,label,timestamp)).lastrowid
+            VALUES (?,?,?,?,?,1,'diary entry','estimated',?,?,?)
+            """,(private_id(connection,"nutrition_versions","nutrition_version_id"),food_id,version,calories,protein_g,QUICK_CALORIE_SOURCE,label,timestamp)).lastrowid
         entry_id=connection.execute("""
             INSERT INTO food_entries (entry_date,meal_category,food_id,nutrition_version_id,quantity,
                 original_text,logging_source,quantity_is_estimated,user_confirmed,calories,protein_g,

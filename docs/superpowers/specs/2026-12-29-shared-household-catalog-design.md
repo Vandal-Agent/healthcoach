@@ -1,0 +1,7 @@
+# Shared household catalog
+Tracy and Trish want one searchable list of reusable food definitions, barcodes, aliases, pantry items and recipes. Their private logs, favorites, saved meal shortcuts, portion profiles, goals, shopping lists, reviews and health data remain separate.
+- One-time copying would drift; combining two private databases would violate isolation. Use an opt-in dedicated catalog-only SQLite database, with compatible local catalog mirrors so existing diary and recipe foreign keys continue working.
+- Serialize shared connections, refresh a stale mirror before use and coordinate recoverable catalog publication with private commits. Never silently use stale data if shared storage is unavailable. Existing single-account mode is unchanged.
+- Do not export quick-calorie labels/nutrition or individual food usage counts/timestamps. Quick diary anchors and versions use private negative IDs in shared mode. Preserve exact existing nutrient snapshots and valid diary-review status during staged migration.
+- Stage the merge on copies, use Tracy's current catalog first, merge exact matching definitions and retain both sets of nonconflicting additions. Stop, rather than overwrite, on ambiguous duplicates. Apply only after separate approval, backup, and service stop. Keep independent credentials and personal files inaccessible to the other account.
+- Verify both directions of additions, corrections and deletion/archive, privacy, conflicting seeds, concurrent writers, rollback, and ordinary mode. No production change before approval.
