@@ -1,0 +1,24 @@
+{% extends "base.html" %}{% block content %}
+<a class="back" href="{{ url_for('home') }}">← Today</a>
+<p class="eyebrow">HOUSEHOLD CHALLENGE</p><h1>Together</h1>
+<p class="muted">{{ start.strftime('%b') ~ ' ' ~ start.day ~ ', ' ~ start.year }} – {{ end.strftime('%b') ~ ' ' ~ end.day ~ ', ' ~ end.year }} · Monday–Sunday</p>
+<div class="row"><div>{% if previous %}<a class="button" href="{{ url_for('together',week=previous) }}">← Previous week</a>{% endif %}</div><div>{% if following %}<a class="button" href="{{ url_for('together',week=following) }}">Next week →</a>{% endif %}</div></div>
+<section class="card"><h2>Weekly points</h2>
+<div class="game-stats"><div><small>{{ own_name }}</small><strong>{{ own_week if own_week is not none else '—' }} / 700</strong></div><div><small>{{ peer_name }}</small><strong>{{ peer_week if peer_week is not none else '—' }} / 700</strong></div></div>
+{% if complete %}<p>Both weeks complete.</p>{% else %}<p class="muted">Recorded points so far. Incomplete weeks are not ranked.</p>{% endif %}
+{% if not consent %}<p class="notice">Sharing is off. Only your own points are shown.</p>{% elif not peer_available %}<p class="notice">Your partner has not enabled sharing or their points are unavailable. Try refreshing later.</p>{% endif %}
+</section>
+{% for row in days %}
+<details class="card together-day" {% if row.open %}open{% endif %}><summary><span>{{ row.day.strftime('%A, %b') ~ ' ' ~ row.day.day }}{% if row.day==current %} · Today{% endif %}</span><span>{{ own_name }} {{ row.own_total if row.own_total is not none else '—' }} · {{ peer_name }} {{ row.peer_total if row.peer_total is not none else '—' }}</span></summary>
+{% if row.day>current %}<p class="muted">Not yet scored.</p>{% elif row.own is none and row.peer is none %}<p class="muted">No scores yet.</p>{% else %}
+<table class="together-table"><thead><tr><th scope="col">Points breakdown</th><th scope="col">{{ own_name }}</th><th scope="col">{{ peer_name }}</th></tr></thead><tbody>
+{% for label,maximum in parts %}{% set i=loop.index0 %}<tr><th scope="row">{{ label }}</th><td>{{ (row.own[i] ~ ' / ' ~ maximum) if row.own is not none and row.own[i] is not none else 'Pending' }}</td><td>{{ (row.peer[i] ~ ' / ' ~ maximum) if row.peer is not none and row.peer[i] is not none else 'Pending' }}</td></tr>{% endfor %}
+<tr><th scope="row">Total</th><td><b>{{ row.own_total if row.own_total is not none else '—' }} / 100</b></td><td><b>{{ row.peer_total if row.peer_total is not none else '—' }} / 100</b></td></tr>
+</tbody></table>
+{% endif %}</details>
+{% endfor %}
+<section class="card"><h2>Sharing settings</h2>
+<p>Share only your five daily points and totals with {{ peer_name }}, including previous scored weeks. Your food diary, actual health readings, weight, targets and medical information stay private. Both accounts must enable sharing to see the comparison. You can turn it off at any time.</p>
+{% if action %}<form method="post" action="{{ url_for('together_sharing') }}"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="action" value="{{ action }}"><button class="{{ 'quiet' if consent else 'primary' }}" name="choice" value="{{ 'disable' if consent else 'enable' }}">{{ 'Stop sharing my points' if consent else 'Share my points' }}</button></form>{% endif %}
+</section>
+{% endblock %}

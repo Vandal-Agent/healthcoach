@@ -25,7 +25,8 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
                record_health=None, health_lock=None, photo_reader=None, barcode_lookup=None,
                report_reader=None, restaurant_search=None, restaurant_photo=None,
                online_food_candidates=None, online_food_detail=None,
-               health_sync_handler=None, health_sync_token=None, body_composition_reader=None):
+               health_sync_handler=None, health_sync_token=None, body_composition_reader=None,
+               together_config=None):
     if not isinstance(secret, str) or len(secret) < 32 or not isinstance(password_hash, str) or not password_hash.startswith(("scrypt:", "pbkdf2:")):
         raise ValueError("Private HealthCoach requires an independent secret and password hash.")
     if sync is not None and secure and mutation_lock is None:
@@ -135,12 +136,15 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
         return {"csrf":csrf, "preview":preview, "writable":sync is not None, "meals":MEALS,
                 "health_writable":record_health is not None, "photo_enabled":photo_reader is not None,
                 "shared_household":bool(os.environ.get("HEALTH_SHARED_CATALOG_PATH","").strip()),
+                "together_enabled":together_config is not None,
                 "fmt":lambda x: "Not recorded" if x is None else f"{float(x):,.1f}".rstrip("0").rstrip(".")}
 
     @app.before_request
     def protect():
         if request.routing_exception is not None:
             return "Invalid request.", request.routing_exception.code
+        if request.endpoint == "together_peer" and together_config is not None:
+            return  # Exact endpoint enforces local HTTP, independent token and opt-in.
         if secure and not request.is_secure:
             return "Use the private HTTPS address.", 400
         if request.endpoint == "isolated_health_webhook" and health_sync_handler is not None:
@@ -576,6 +580,10 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
     from private_web_game import register_game_routes
     register_game_routes(app, today=today, selected_day=selected_day, reader=report_reader,
         writable=sync is not None, issue=issue, consume=consume, mutation_lock=mutation_lock)
+    if together_config is not None:
+        from private_web_together import register_together_routes
+        register_together_routes(app,config=together_config,today=today,reader=report_reader,
+            issue=issue,consume=consume,mutation_lock=mutation_lock,writable=sync is not None)
     from private_web_strength import register_strength_routes
     register_strength_routes(app, today=today, selected_day=selected_day,
         writable=sync is not None, issue=issue, consume=consume, mutation_lock=mutation_lock)

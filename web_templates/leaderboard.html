@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% block content %}
 <a class="back" href="{{ url_for('home') }}">← Today</a>
-<p class="eyebrow">PERSONAL RECORDS</p><h1>Personal leaderboard</h1>
+<p class="eyebrow">PERSONAL RECORDS</p><h1>Personal leaderboard</h1>{% if together_enabled %}<p><a class="button" href="{{ url_for('together') }}">Together: weekly scoreboard</a></p>{% endif %}
 <p class="muted">Your results only. Previous 90 completed days ({{ start }} – {{ end }}); today is excluded. Score rankings begin December 26, 2026.</p>
 {% if not health_available or not food_available or not workout_available or not targets_available %}<p class="notice warning">Some records are unavailable; incomplete scores aren't ranked.</p>{% endif %}
 <section class="card"><h2>Last 7 completed days</h2>

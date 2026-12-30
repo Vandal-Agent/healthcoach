@@ -1,5 +1,5 @@
 <section class="card game-card" id="daily-game">
-<div class="row"><div><p class="eyebrow">DAILY CHALLENGE</p><h2>Health points</h2></div><a class="button" href="{{ url_for('leaderboard') }}">Leaderboard</a></div>
+<div class="row"><div><p class="eyebrow">DAILY CHALLENGE</p><h2>Health points</h2></div><div><a class="button" href="{{ url_for('leaderboard') }}">Leaderboard</a>{% if together_enabled %} <a class="button" href="{{ url_for('together') }}">Together</a>{% endif %}</div></div>
 {% if game %}
 <div class="game-score"><strong>{{ game.score.total }}<small> / 100</small></strong><span class="muted">{{ 'Points so far' if day==current else ('Recorded points' if game.score.complete else 'Incomplete score') }}</span></div>
 <progress value="{{ game.score.total }}" max="100" aria-label="Daily points"></progress>

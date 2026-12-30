@@ -92,3 +92,10 @@ textarea{width:100%;min-height:80px;padding:10px;border:1px solid #b7c9bf;border
 /* Three set inputs stay side by side on small phone screens. */
 .strength-sets{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.6rem}
 .strength-sets input{width:100%;min-width:0;box-sizing:border-box}
+
+.together-day summary{cursor:pointer;font-weight:700;color:#22694f;display:flex;justify-content:space-between;gap:.6rem;padding:.4rem 0}
+.together-day summary span:last-child{white-space:nowrap}
+.together-table{width:100%;table-layout:fixed;border-collapse:collapse;margin-top:.7rem}
+.together-table th,.together-table td{text-align:left;padding:.55rem .25rem;border-top:1px solid #e9eee9;overflow-wrap:anywhere}
+.together-table th:first-child{width:46%}
+.together-table th:not(:first-child),.together-table td{text-align:center}
