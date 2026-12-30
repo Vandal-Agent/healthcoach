@@ -60,6 +60,7 @@ def make_live_app(bot, env):
     web = create_app(secret=secret,password_hash=password_hash,metrics=metrics,
         sync=bot.sync_food_ledger_totals_to_sheet,mutation_lock=bot.TELEGRAM_UPDATE_LOCK,
         sync_status=bot.format_last_apple_health_sync,secure=True,
+        yesterday_sync_status=getattr(bot, "format_yesterday_activity_sync", None),
         record_health=record_health,health_lock=bot.HEALTH_ROW_LOCK,
         photo_reader=photo_reader, barcode_lookup=barcode_lookup,
         report_reader=make_reports_reader(bot), restaurant_search=restaurant_search,

@@ -58,7 +58,7 @@ def build_sync_coverage(report, today):
     }
 
 
-def register_sync_diagnostics_routes(app, *, reader, today, sync_status=None):
+def register_sync_diagnostics_routes(app, *, reader, today, sync_status=None, yesterday_sync_status=None):
     """Use the same authentication and no-store protections as private reports."""
     @app.get('/health/sync')
     def sync_diagnostics():
@@ -69,6 +69,10 @@ def register_sync_diagnostics_routes(app, *, reader, today, sync_status=None):
                 status = 'Sync timestamp unavailable.'
         except Exception:
             status = 'Sync timestamp unavailable.'
+        try:
+            previous_status = yesterday_sync_status() if yesterday_sync_status else None
+        except Exception:
+            previous_status = "Previous-day activity status unavailable."
         status_lower = status.casefold()
         attention = any(marker in status_lower for marker in
                         ('not synced today', 'not yet recorded', 'unavailable'))
@@ -78,5 +82,5 @@ def register_sync_diagnostics_routes(app, *, reader, today, sync_status=None):
         except Exception:
             coverage = None
         return render_template('sync_diagnostics.html', day=current, sync_text=status,
-                               sync_attention=attention, coverage=coverage, metrics=METRICS,
+                               sync_attention=attention, previous_sync_text=previous_status, coverage=coverage, metrics=METRICS,
                                min_burn_days=goals.MINIMUM_BURN_DAYS, format_metric=format_metric)

@@ -9,6 +9,9 @@
   {% if sync_attention %}<p class="notice warning">Sync needs attention. If you expected readings today, check the iPhone Shortcut.</p>{% endif %}
   <small>A recent sync timestamp does not prove every metric was received or that a Watch was worn all day.</small>
 </section>
+{% if previous_sync_text %}
+<section class="card"><h2>Previous-day activity sync</h2><p><b>{{ previous_sync_text }}</b></p><small>This checks the dated activity payload, not today's sync or whether the Watch was worn all day.</small></section>
+{% endif %}
 {% if coverage is none %}
 <p class="notice warning"><strong>Health Tracker unavailable.</strong> Readings and goal calculation coverage could not be checked. Try reloading later; no missing readings were assumed.</p>
 {% else %}

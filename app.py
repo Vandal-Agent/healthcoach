@@ -215,6 +215,7 @@ INSTANCE_ROOT = storage_root(LEGACY_ROOT)
 STATE_FILE = str(INSTANCE_ROOT / "logs" / "state.json")
 LOG_FILE = str(INSTANCE_ROOT / "logs" / "healthcoach.log")
 APPLE_HEALTH_SYNC_FILE = str(INSTANCE_ROOT / "logs" / "apple_health_sync.json")
+APPLE_HEALTH_YESTERDAY_SYNC_FILE = str(INSTANCE_ROOT / "logs" / "apple_health_yesterday_sync.json")
 GOALS_FILE = str(INSTANCE_ROOT / "goals.json")
 GOOGLE_SHEET_ID = os.getenv("HEALTH_GOOGLE_SHEET_ID", "").strip()
 ISOLATED_MODE = os.getenv("HEALTH_INSTANCE_MODE") == "isolated"
@@ -28597,6 +28598,29 @@ def telegram_poll_loop():
             time.sleep(10)
 
 
+def format_yesterday_activity_sync():
+    from health_activity_sync import format_sync_marker
+    return format_sync_marker(APPLE_HEALTH_YESTERDAY_SYNC_FILE, datetime.now(PACIFIC_TZ))
+
+
+def sync_yesterday_activity(data):
+    from health_activity_sync import parse_previous_activity, update_previous_activity, record_sync_marker
+    with HEALTH_ROW_LOCK:
+        now = datetime.now(PACIFIC_TZ)
+        try:
+            day, values = parse_previous_activity(data, now.date())
+        except ValueError:
+            return {"status": "invalid_previous_activity"}, 400
+        try:
+            sheet = get_sheet_for_date(day)
+            update_previous_activity(sheet, day, values, HEADERS)
+            record_sync_marker(APPLE_HEALTH_YESTERDAY_SYNC_FILE, day, now, values)
+        except Exception:
+            logging.warning("Previous-day activity storage unavailable")
+            return {"status": "previous_activity_unavailable"}, 503
+        return {"status": "ok", "activity_date": day.isoformat(), "fields": sorted(values)}, 200
+
+
 @app.route("/webhook", methods=["POST"])
 def webhook():
     # Only the exact private Flask route reaches this handler after validating
@@ -28608,6 +28632,10 @@ def webhook():
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return {"status": "invalid_json"}, 400
+    if "activity_date" in data:
+        if not private_sync:
+            return {"status": "unauthorized"}, 401
+        return sync_yesterday_activity(data)
     body_supplied = bool(BODY_FIELDS.intersection(data))
     if body_supplied and not private_sync:
         return {"status": "unauthorized"}, 401

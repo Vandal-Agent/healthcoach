@@ -26,7 +26,7 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
                report_reader=None, restaurant_search=None, restaurant_photo=None,
                online_food_candidates=None, online_food_detail=None,
                health_sync_handler=None, health_sync_token=None, body_composition_reader=None,
-               together_config=None):
+               together_config=None, yesterday_sync_status=None):
     if not isinstance(secret, str) or len(secret) < 32 or not isinstance(password_hash, str) or not password_hash.startswith(("scrypt:", "pbkdf2:")):
         raise ValueError("Private HealthCoach requires an independent secret and password hash.")
     if sync is not None and secure and mutation_lock is None:
@@ -592,7 +592,8 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
     from private_web_adaptive_coaching import register_adaptive_coaching_routes
     register_adaptive_coaching_routes(app, reader=report_reader, today=today)
     from private_web_sync_diagnostics import register_sync_diagnostics_routes
-    register_sync_diagnostics_routes(app, reader=report_reader, today=today, sync_status=sync_status)
+    register_sync_diagnostics_routes(app, reader=report_reader, today=today, sync_status=sync_status,
+                                     yesterday_sync_status=yesterday_sync_status)
     from private_web_goal_editor import register_goal_editor
     register_goal_editor(app, reader=report_reader, today=today, issue=issue, consume=consume,
         mutation_lock=mutation_lock, writable=sync is not None)

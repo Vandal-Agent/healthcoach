@@ -104,3 +104,57 @@ changes. Test free lookup and then one real restaurant lookup/photo after deploy
 - On Tracy's existing Cloudflare Access app, add only the exact `/webhook` public path exception, not a wildcard or broader bypass. Existing tunnel route stays loopback 5080. First verify local authenticated route with synthetic non-writing negative probes (unauthenticated POST = 401, incorrect token = 401, authenticated malformed/empty JSON = 400; no health rows written). Verify the same external statuses over HTTPS and that dashboard remains behind Access. Repeat negative checks on Trish's distinct hostname, including a cross-account token rejection. Never send synthetic health records to a production spreadsheet.
 - In the test Daily Sync on Tracy's own phone and separate copy of Heart Sync, change only the endpoint to `https://healthcoach.tcpbotlab.com/webhook` and set header `Authorization: Bearer <Tracy's unique token>` locally, not in a shared link. Once she agrees and results are ready, run manual sync with her real readings and verify the correct sheet, actual measurement dates, Health card and sync diagnostic. Verify Heart Sync independently; no legacy disable until both work and device automations point to the validated copies. Original shortcuts remain as rollback while testing. For Trish, create sanitized copies **without Tracy's URL, tokens, sample values or personal identifiers** and use `https://healthcoach-trish.tcpbotlab.com/webhook` with her own local token; grant Apple Health read permissions on her own iPhone and check both correct sheet and unchanged Tracy records.
 - After successful cutover and explicit approval, set `HEALTH_LEGACY_WEBHOOK_DISABLED=1` in Tracy's config, restart only her HealthCoach service, and verify the direct legacy endpoint rejects POST (401) while both secure shortcuts and web app work. If the port is still externally exposed, review closing that ingress separately after confirming no other consumer. To roll back the cutover use the config backup and prior shortcuts; do not remove or overwrite body readings. Keep old direct endpoint disabled once migration is verified. Keep the app private, with the exact webhook exception enforced by bearer auth.
+
+## Previous-day activity sync (both accounts)
+
+This uses the existing authenticated HTTPS /webhook and each account's own
+token. No new server port, Cloudflare bypass, secret or configuration is
+required. Leave both current Daily and Heart Sync shortcuts intact.
+
+After the shared test branch is deployed and HTTPS auth/empty payload
+checks pass, create a separate "HealthCoach Yesterday Sync" Shortcut on
+each phone. For a phone in Pacific time:
+
+1. Get Current Date. Find the start of today (local midnight), then subtract
+   one **calendar day**, not 24 elapsed hours, to get yesterday's midnight.
+   Format yesterday as custom `yyyy-MM-dd` (calendar year, not week-year).
+2. Copy the activity calculation blocks from that person's working Daily
+   Sync. Change the sample window to yesterday's start inclusive and today's
+   start exclusive. Retain the correct account's Apple Watch/source filters
+   and units. Steps use count, exercise minutes use minutes, active/resting
+   energy uses kcal; compute total calories using the same active + resting
+   calculation, only when its inputs are present. Do not sum overlapping
+   sources and do not send today's data.
+3. Check that each query actually returned samples before using its total.
+   Omit fields with unavailable data or use the text `missing`. Do not
+   turn an empty query into zero; explicit zero is allowed for steps, active
+   calories or exercise minutes when supported by a reading. If queries
+   stop because the phone is locked, rerun after unlocking; do not invent
+   values or replace existing data with blanks.
+4. Use Show Content for a local preview of the formatted date and four
+   totals, followed by Stop This Shortcut while testing; do not show the
+   token. Once verified, remove these test actions and use the same POST
+   JSON Get Contents of URL action as that account's working Daily Sync.
+   Include only these keys: `activity_date` (text), `steps`,
+   `total_calories`, `active_calories`, `exercise_minutes`. No weight,
+   sleep, nutrition, heart or body-composition data. Each account's own
+   existing HTTPS URL and Authorization bearer header only. Never copy
+   a shortcut containing the other account's token through a shared link.
+5. Run manually with real readings; confirm responses identify yesterday
+   and only the sent fields. In Health > Apple Health Sync Check, confirm
+   Previous-day activity sync has the correct date and status; compare
+   with yesterday in Apple Health and with the existing spreadsheet row.
+   Today's activity, manual sleep/weight, food/protein and heart readings
+   must be unchanged. Run again to confirm totals are replaced, not added.
+   Do both accounts independently.
+6. Once manually verified, create a daily Time of Day automation for
+   around 1:15 AM Pacific (Run Immediately), before the morning recap.
+   Check each phone's first real unattended run. If Health access is
+   unavailable locked, retry after unlock that morning. Do not assume a
+   notification proves data was saved. While traveling outside Pacific,
+   verify the date and day boundaries before running; the server rejects
+   any date other than yesterday Pacific. Previous-day sync does not
+   update the current-day sync timestamp.
+
+Rollback: stop the new automations; keep the original two shortcuts
+unchanged. Reverting the code need not undo genuine activity totals.
