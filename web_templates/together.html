@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% block content %}
 <a class="back" href="{{ url_for('home') }}">← Today</a>
-<p class="eyebrow">HOUSEHOLD CHALLENGE</p><h1>Together</h1>
+<p class="eyebrow">HOUSEHOLD CHALLENGE</p><h1>Legacy Together scoreboard</h1><p><a class="button" href="{{ url_for('competition') }}">Open Competition</a></p>
 <p class="muted">{{ start.strftime('%b') ~ ' ' ~ start.day ~ ', ' ~ start.year }} – {{ end.strftime('%b') ~ ' ' ~ end.day ~ ', ' ~ end.year }} · Monday–Sunday</p>
 <div class="row"><div>{% if previous %}<a class="button" href="{{ url_for('together',week=previous) }}">← Previous week</a>{% endif %}</div><div>{% if following %}<a class="button" href="{{ url_for('together',week=following) }}">Next week →</a>{% endif %}</div></div>
 <section class="card"><h2>Weekly points</h2>

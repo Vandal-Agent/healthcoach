@@ -78,6 +78,20 @@ def register_together_routes(app, *, config, today, reader, issue, consume, muta
             abort(400,"Choose a valid Monday in the scoring history.")
 
     @app.get("/together")
+    def together_redirect():
+        # The live Together link is now the single Competition page.
+        from food.competition import START
+        raw=request.args.get("week")
+        if raw:
+            try:
+                start=select_week(raw,today())
+                if start<START:
+                    return redirect(url_for("together",week=start))
+            except ValueError:
+                abort(400,"Choose a valid Monday.")
+        return redirect(url_for("competition",week=raw))
+
+    @app.get("/together/history")
     def together():
         current=today()
         start=requested_week(current)

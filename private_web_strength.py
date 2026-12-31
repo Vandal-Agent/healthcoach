@@ -25,7 +25,14 @@ def _previous(records):
                 last[key]={**values,"day":record["day"]}
     return last
 
-def register_strength_routes(app, *, today, selected_day, writable, issue, consume, mutation_lock):
+def register_strength_routes(app, *, today, selected_day, writable, issue, consume, mutation_lock, competition_review=False):
+    def editable(day,current):
+        if day==current:
+            return True
+        if competition_review:
+            from food.competition import editable_day
+            return editable_day(day,current)
+        return False
     @app.route("/strength",methods=["GET","POST"])
     def strength_training():
         if request.method=="POST" and not writable:
@@ -33,15 +40,15 @@ def register_strength_routes(app, *, today, selected_day, writable, issue, consu
         current=today()
         day=selected_day(request.form.get("day","") if request.method=="POST" else request.args.get("day"))
         if request.method=="POST":
-            if day!=current:
-                abort(400,"Record only today's strength session.")
+            if not editable(day,current):
+                abort(400,"Record a strength session only during its review window.")
             kind=request.form.get("kind")
             if kind not in ("save","finish","reopen"):
                 abort(400,"Choose save, finish, or reopen.")
         with mutation_lock:
             try:
                 session_record=read_session(day)
-                plan=plan_for_day(day) if day==current or session_record else None
+                plan=plan_for_day(day) if editable(day,current) or session_record else None
                 recent=history(day)
                 prior=history(day-timedelta(days=1),limit=90)
             except Exception:
@@ -75,6 +82,6 @@ def register_strength_routes(app, *, today, selected_day, writable, issue, consu
                 return redirect(url_for("strength_training",day=day),code=303)
             return render_template("strength_training.html",day=day,current=current,plan=plan,
                 session_record=session_record,recent=recent,last=_previous(prior),
-                action=issue(binding) if writable and current==day and plan else None,
+                action=issue(binding) if writable and editable(day,current) and plan else None,
                 schedule=[("Day 1","Upper body A"),("Day 2","Lower body A"),
                           ("Day 3","Upper body B"),("Day 4","Lower body B")])

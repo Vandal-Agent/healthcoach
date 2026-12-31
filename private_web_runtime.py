@@ -67,7 +67,8 @@ def make_live_app(bot, env):
         restaurant_photo=restaurant_photo,
         health_sync_handler=bot.webhook if sync_token else None,
         health_sync_token=sync_token or None,
-        body_composition_reader=getattr(bot,"read_body_composition",None),together_config=together_config)
+        body_composition_reader=getattr(bot,"read_body_composition",None),together_config=together_config,
+        activity_receipts=getattr(bot,"read_yesterday_activity_receipt",None))
     web.config["TRUSTED_HOSTS"] = [host]
     return web
 
@@ -80,6 +81,23 @@ def make_private_server(web, port=5080):
         trusted_proxy_headers={"x-forwarded-proto"}, clear_untrusted_proxy_headers=True)
 
 
+def start_competition_closer(web):
+    due=web.extensions.get("competition_close_due")
+    if due is None:
+        return None
+    def run():
+        wait=threading.Event()
+        while True:
+            try:
+                due()
+            except Exception:
+                logging.warning("Competition finalization unavailable; retry later.")
+            wait.wait(1800)
+    thread=threading.Thread(target=run,daemon=True,name="competition-close")
+    thread.start()
+    return thread
+
+
 def start_private_listener(bot, env):
     """Start only on explicit opt-in; failures do not stop the Telegram service."""
     if env.get("HEALTH_PRIVATE_WEB_ENABLED") != "1":
@@ -87,6 +105,7 @@ def start_private_listener(bot, env):
     try:
         web = make_live_app(bot, env)
         server = make_private_server(web)
+        start_competition_closer(web)
         thread = threading.Thread(target=server.run,daemon=True,name="private-healthcoach-web")
         thread.start()
         logging.info("Private HealthCoach web listener started on loopback.")

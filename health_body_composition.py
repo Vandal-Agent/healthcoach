@@ -127,7 +127,17 @@ class BodyCompositionStore:
                 continue
             latest = max(readings)
             recent = sorted(instant for instant in readings if instant >= now - timedelta(days=30))
+            # One latest measurement per Pacific day for a longer-term trend.
+            by_day = {}
+            for instant in sorted(readings):
+                by_day[instant.astimezone(PACIFIC).date()] = readings[instant]
+            last_28 = [v for d,v in by_day.items() if d >= now.astimezone(PACIFIC).date() - timedelta(days=27)]
+            baseline_day = min(by_day)
             result[metric] = {
+                "average_28_days": sum(last_28)/len(last_28) if last_28 else None,
+                "average_day_count": len(last_28),
+                "baseline": by_day[baseline_day],
+                "baseline_date": baseline_day.isoformat(),
                 "latest": readings[latest], "measured_at": latest.isoformat(timespec="seconds"),
                 "date_label": latest.astimezone(PACIFIC).strftime("%b %d, %Y"),
                 "change": readings[recent[-1]] - readings[recent[0]] if len(recent) >= 2 else None,

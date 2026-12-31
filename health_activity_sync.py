@@ -93,13 +93,24 @@ def read_sync_marker(path):
         return None
 
 
-def record_sync_marker(path, day, now, fields):
-    previous = read_sync_marker(path)
-    fields = set(fields)
-    if previous and previous[0] == day:
-        fields.update(previous[2])
+def _receipt_path(path, day):
     path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
+    return path.with_name(path.stem + "_dates") / (day.isoformat() + ".json")
+
+
+def read_activity_receipt(path, day):
+    """Date-only receipt; legacy latest marker is included until archived."""
+    fields = set()
+    for candidate in (path, _receipt_path(path, day)):
+        marker = read_sync_marker(candidate)
+        if marker and marker[0] == day:
+            fields.update(marker[2])
+    return fields
+
+
+def _write_marker(path, day, now, fields):
+    path = Path(path)
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     temp = None
     try:
         with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
@@ -111,6 +122,18 @@ def record_sync_marker(path, day, now, fields):
     finally:
         if temp is not None and os.path.exists(temp):
             os.unlink(temp)
+
+
+def record_sync_marker(path, day, now, fields):
+    previous = read_sync_marker(path)
+    if previous and previous[0] != day:
+        # Preserve the existing single marker on first upgrade and each rollover.
+        prior_day, prior_at, prior_fields = previous
+        _write_marker(_receipt_path(path, prior_day), prior_day, prior_at,
+                      prior_fields | read_activity_receipt(path, prior_day))
+    fields = set(fields) | read_activity_receipt(path, day)
+    _write_marker(_receipt_path(path, day), day, now, fields)
+    _write_marker(path, day, now, fields)
 
 
 def format_sync_marker(path, now):

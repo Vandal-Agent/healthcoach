@@ -1,5 +1,5 @@
 {% extends "base.html" %}{% block content %}
-<a class="back" href="{{ url_for('home',day=day) }}#daily-game">← Daily challenge</a>
+{% if together_enabled %}<a class="back" href="{{ url_for('competition') }}#day-{{ day }}">← Competition</a>{% else %}<a class="back" href="{{ url_for('home',day=day) }}#daily-game">← Daily challenge</a>{% endif %}
 <p class="eyebrow">PERSONAL STRENGTH TRAINING</p><h1>Tower 200</h1>
 <p>{{ day.strftime('%A, %B %d, %Y') }} · One shared routine, your own recorded progress.</p>
 <section class="card"><h2>Four-workout rotation</h2>
@@ -8,7 +8,7 @@
 {% if plan %}
 <section class="card"><h2>Day {{ plan.number }} · {{ plan.title }}</h2>
 <p>20–30 minutes at your pace. Warm up for five minutes. Start with 1–2 sets of 8–12 controlled reps, resting 60–90 seconds between sets. Use the lightest comfortable setting; do not train to failure. If both sessions feel easy with good form at 12 reps, consider a small resistance increase next time. For one-sided movements, record reps per side. Skip any unsuitable exercise.</p>
-<p class="muted">Inspect the door, anchors, bands, and handles before each session. Secure the door according to the equipment instructions; never use worn equipment or a loose anchor. Stop for pain, dizziness, or unusual symptoms. Recovery earns the same daily points.</p>
+<p class="muted">Inspect the door, anchors, bands, and handles before each session. Secure the door according to the equipment instructions; never use worn equipment or a loose anchor. Stop for pain, dizziness, or unusual symptoms. {% if together_enabled %}A gentle flexibility session is another way to earn Competition exercise points.{% else %}Recovery earns the same daily points.{% endif %}</p>
 {% if session_record and session_record.completed %}<p class="workout-done">✓ Strength workout completed · daily workout points count once.</p>{% elif session_record %}<p class="muted">Progress saved, not marked complete.</p>{% endif %}
 {% if action %}<form method="post" action="{{ url_for('strength_training') }}"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="action" value="{{ action }}"><input type="hidden" name="day" value="{{ day }}">{% endif %}
 {% for exercise in plan.exercises %}

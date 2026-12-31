@@ -99,3 +99,29 @@ textarea{width:100%;min-height:80px;padding:10px;border:1px solid #b7c9bf;border
 .together-table th,.together-table td{text-align:left;padding:.55rem .25rem;border-top:1px solid #e9eee9;overflow-wrap:anywhere}
 .together-table th:first-child{width:46%}
 .together-table th:not(:first-child),.together-table td{text-align:center}
+
+/* Competition: roomy controls, six clear activity choices, compact weekly grid. */
+.competition-workouts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem;margin:1rem 0}
+.competition-workouts>div{display:flex;flex-direction:column;gap:.4rem;min-width:0}
+.competition-check{margin:0}.competition-check button,.competition-workouts a{width:100%;min-height:44px;text-align:left;white-space:normal}
+.competition-checked{background:#d9efdf!important;color:#174a34!important;border:1px solid #7cac88!important}
+.competition-health{display:grid;grid-template-columns:1fr 1fr;gap:.45rem}
+.competition-health span{padding:.55rem;background:#edf4ef;border-radius:.4rem}.competition-health b{display:block}
+.competition-week-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:.25rem;text-align:center}
+.competition-week-grid span{display:flex;flex-direction:column;padding:.3rem 0;border-radius:.35rem;background:#edf4ef;color:#23543d}
+.competition-week-grid small{font-size:.72rem}.competition-goal{margin:.8rem 0}
+.competition-goal-editor{border-top:1px solid #dae5df;padding:.6rem 0}
+
+.competition-grid-check{margin:0}.competition-grid-check button{padding:.2rem;min-width:0;width:100%;min-height:44px;border:0;background:transparent;font-size:1.05rem}
+.competition-grid-check button[aria-pressed="true"]{color:#174a34;font-weight:bold}
+
+.competition-workouts .competition-check button,.competition-workouts a,.competition-today>.competition-check button{
+  display:flex;align-items:center;justify-content:center;gap:.25rem;
+  min-height:48px;padding:.55rem .4rem;text-decoration:none;font-size:1rem;
+  border:1px solid #c1d4c7;border-radius:.55rem;background:white;color:#174a34;font-weight:650
+}
+.competition-workouts a{margin:0}.competition-today>.competition-check button{justify-content:flex-start;padding-left:.65rem}
+.competition-today>.competition-check{margin-bottom:.35rem}
+#settings>form>label,#settings .competition-goal-editor>label{display:block;margin:.5rem 0}
+#settings input[type="number"]{display:block;margin:.15rem 0 .4rem;width:100%;max-width:160px}
+.card>progress{accent-color:#24634f;height:12px;width:100%;border-radius:8px;overflow:hidden}

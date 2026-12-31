@@ -3023,10 +3023,18 @@ def build_morning_game_recap(today_date):
     try:
         import sys
         from private_web_reports import make_reports_reader
-        history = build_game_history(today_date, make_reports_reader(sys.modules[__name__]))
+        reader = make_reports_reader(sys.modules[__name__])
+        if os.getenv("HEALTH_TOGETHER_TOKEN"):
+            from food.competition import START, format_competition_recap
+            if today_date > START:
+                return format_competition_recap(today_date,reader,read_yesterday_activity_receipt,
+                    os.getenv("HEALTH_PRIVATE_WEB_HOST","healthcoach.tcpbotlab.com"))
+        history = build_game_history(today_date, reader)
         return format_game_recap(today=today_date, rows=history["rows"])
     except Exception:
         logging.warning("Daily game history unavailable for morning recap")
+        if os.getenv("HEALTH_TOGETHER_TOKEN"):
+            return "Competition score pending. Open HealthCoach to review your daily points."
         return format_game_recap(today=today_date, rows=[])
 
 
@@ -28601,6 +28609,11 @@ def telegram_poll_loop():
 def format_yesterday_activity_sync():
     from health_activity_sync import format_sync_marker
     return format_sync_marker(APPLE_HEALTH_YESTERDAY_SYNC_FILE, datetime.now(PACIFIC_TZ))
+
+
+def read_yesterday_activity_receipt(day):
+    from health_activity_sync import read_activity_receipt
+    return read_activity_receipt(APPLE_HEALTH_YESTERDAY_SYNC_FILE, day)
 
 
 def sync_yesterday_activity(data):

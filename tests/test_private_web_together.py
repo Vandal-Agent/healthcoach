@@ -42,15 +42,15 @@ class TogetherTests(TestCase):
         self.client.post("/login",base_url=BASE,data={"csrf":csrf,"password":"test-pw"})
 
     def form(self):
-        page=self.client.get("/together",base_url=BASE)
+        page=self.client.get("/together/history",base_url=BASE)
         f=re.search(rb'<form[^>]*action="/together/sharing"[^>]*>.*?</form>',page.data,re.S)[0]
         return {k.decode():v.decode() for k,v in re.findall(rb'name="(csrf|action)" value="([^"]+)"',f)}
 
     def test_private_page_and_default_off(self):
-        self.assertEqual(self.app.test_client().get("/together",base_url=BASE).status_code,302)
-        self.assertIn(b"/together",self.client.get("/",base_url=BASE).data)
+        self.assertEqual(self.app.test_client().get("/together/history",base_url=BASE).status_code,302)
+        self.assertIn(b"/competition",self.client.get("/",base_url=BASE).data)
         with patch("private_web_together.fetch_peer") as peer:
-            page=self.client.get("/together",base_url=BASE)
+            page=self.client.get("/together/history",base_url=BASE)
             self.assertIn(b"Sharing is off",page.data)
             peer.assert_not_called()
         self.assertFalse(sharing_enabled())
@@ -89,18 +89,18 @@ class TogetherTests(TestCase):
         set_sharing(True)
         peer={"2026-12-28":[25,20,20,20,15],"2026-12-29":[10,20,10,20,15],**{f"2026-12-{d}":None for d in range(30,32)},"2027-01-01":None,"2027-01-02":None,"2027-01-03":None}
         with patch("private_web_together.fetch_peer",return_value=peer):
-            page=self.client.get("/together",base_url=BASE)
+            page=self.client.get("/together/history",base_url=BASE)
             self.assertEqual(page.status_code,200)
             for word in (b"Tracy",b"Trish",b"175 / 700",b"Food logging",b"Workout / recovery",b"Sunday",b"Pending"):
                 self.assertIn(word,page.data)
             self.assertIn(b"open",page.data)
         self.current=date(2027,1,4)
         with patch("private_web_together.fetch_peer",return_value=None):
-            page=self.client.get("/together",base_url=BASE)
+            page=self.client.get("/together/history",base_url=BASE)
             self.assertIn(b"Jan 4",page.data)
             self.assertIn(b"Previous week",page.data)
             self.assertNotIn(b"175 / 700",page.data)
-        self.assertEqual(self.client.get("/together?week=2027-01-11",base_url=BASE).status_code,400)
+        self.assertEqual(self.client.get("/together/history?week=2027-01-11",base_url=BASE).status_code,400)
 
     def test_fixed_config_and_no_redirect_or_proxy(self):
         env={"HEALTH_TOGETHER_TOKEN":TOKEN,"HEALTH_PRIVATE_WEB_HOST":HOST}
@@ -159,10 +159,10 @@ class TogetherTests(TestCase):
         # Her opt-in did not enable Tracy's account or edit Tracy's score settings.
         self.assertFalse(sharing_enabled())
         with patch("private_web_together.fetch_peer",return_value=peer.json) as call:
-            self.client.get("/together",base_url=BASE)
+            self.client.get("/together/history",base_url=BASE)
             call.assert_not_called()
             set_sharing(True)
-            page=self.client.get("/together",base_url=BASE)
+            page=self.client.get("/together/history",base_url=BASE)
             self.assertIn(b"Trish",page.data)
             self.assertNotIn(b"125",page.data)
             call.assert_called_once()

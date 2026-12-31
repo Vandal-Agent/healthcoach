@@ -26,7 +26,7 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
                report_reader=None, restaurant_search=None, restaurant_photo=None,
                online_food_candidates=None, online_food_detail=None,
                health_sync_handler=None, health_sync_token=None, body_composition_reader=None,
-               together_config=None, yesterday_sync_status=None):
+               together_config=None, yesterday_sync_status=None, activity_receipts=None):
     if not isinstance(secret, str) or len(secret) < 32 or not isinstance(password_hash, str) or not password_hash.startswith(("scrypt:", "pbkdf2:")):
         raise ValueError("Private HealthCoach requires an independent secret and password hash.")
     if sync is not None and secure and mutation_lock is None:
@@ -143,7 +143,7 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
     def protect():
         if request.routing_exception is not None:
             return "Invalid request.", request.routing_exception.code
-        if request.endpoint == "together_peer" and together_config is not None:
+        if request.endpoint in ("together_peer","competition_peer") and together_config is not None:
             return  # Exact endpoint enforces local HTTP, independent token and opt-in.
         if secure and not request.is_secure:
             return "Use the private HTTPS address.", 400
@@ -269,7 +269,21 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
             low, high = None, None
         from private_web_game import game_state
         game = game_state(day,today(),entries,readings.get("_game_readings",readings),sync is not None,issue)
-        return render_template("home.html", game=game, day=day, current=today(), previous=today()-timedelta(days=1),
+        competition_card = None
+        if together_config is not None:
+            from food.competition import START, daily_points, load_settings, get_checkoffs, week_start, stretch_for_day, ACTIVITIES
+            if day >= START:
+                try:
+                    activity = set(get_checkoffs(day,day).get(day,set())) & ACTIVITIES.keys()
+                    if game and game["strength"] and game["strength"]["completed"]:
+                        activity.add("home_strength")
+                    parts = daily_points(entries,readings.get("_game_readings",readings),
+                                         load_settings(week_start(day))["targets"],activity)
+                    competition_card = {"parts":parts,"total":sum(x for x in parts if x is not None),
+                                        "stretch":stretch_for_day(day)}
+                except Exception:
+                    competition_card = {"parts":[None]*5,"total":None,"stretch":stretch_for_day(day)}
+        return render_template("home.html", game=game, competition_card=competition_card, day=day, current=today(), previous=today()-timedelta(days=1),
             calories=calories, protein=protein, groups=groups, readings=readings, steps=steps, weight=weight,
             low=low, high=high, protein_goal=DAILY_PROTEIN_GOAL_G,
             meal_progress=meal_progress, meal_targets_available=meal_targets_available,
@@ -584,9 +598,14 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
         from private_web_together import register_together_routes
         register_together_routes(app,config=together_config,today=today,reader=report_reader,
             issue=issue,consume=consume,mutation_lock=mutation_lock,writable=sync is not None)
+        from private_web_competition import register_competition_routes
+        register_competition_routes(app,config=together_config,today=today,reader=report_reader,
+            issue=issue,consume=consume,mutation_lock=mutation_lock,writable=sync is not None,
+            activity_receipts=activity_receipts,body_composition_reader=body_composition_reader)
     from private_web_strength import register_strength_routes
     register_strength_routes(app, today=today, selected_day=selected_day,
-        writable=sync is not None, issue=issue, consume=consume, mutation_lock=mutation_lock)
+        writable=sync is not None, issue=issue, consume=consume, mutation_lock=mutation_lock,
+        competition_review=together_config is not None)
     from private_web_reports import register_report_routes
     register_report_routes(app, reader=report_reader, today=today)
     from private_web_adaptive_coaching import register_adaptive_coaching_routes

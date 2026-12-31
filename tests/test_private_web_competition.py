@@ -1,0 +1,101 @@
+from tests import test_private_web_together as fixture
+from tests.test_private_web_together import BASE, INTERNAL, TOKEN, WEEK, NOW
+from unittest import TestCase
+from food.competition import sharing, set_sharing, load_settings, get_checkoffs
+from datetime import timedelta
+import re
+from unittest.mock import patch
+
+class CompetitionTests(TestCase):
+    def setUp(self):
+        fixture.TogetherTests.setUp(self)
+    # Reuse the authenticated fixture, test both routes with real Flask sessions.
+    def get_form(self, url, action):
+        page=self.client.get(url,base_url=BASE)
+        self.assertEqual(page.status_code,200,page.data)
+        f=re.search(rb'<form[^>]*action="'+action.encode()+rb'"[^>]*>.*?</form>',page.data,re.S)[0]
+        return {k.decode():v.decode() for k,v in re.findall(rb'name="(csrf|action|day|key|checked|week)" value="([^"]+)"',f)}
+    def test_competition_session_and_new_consent(self):
+        self.assertEqual(self.app.test_client().get("/competition",base_url=BASE).status_code,302)
+        self.assertIn(b"/competition",self.client.get("/",base_url=BASE).data)
+        self.assertIn(b"Competition",self.client.get("/competition",base_url=BASE).data)
+        self.assertTrue(self.client.get("/together",base_url=BASE).location.endswith("/competition"))
+        self.assertFalse(sharing()["scores"])
+        url="/internal/competition?week="+WEEK
+        c=self.app.test_client(); headers={"Authorization":"Bearer "+TOKEN}
+        self.assertEqual(c.get(url,base_url=INTERNAL).status_code,401)
+        self.assertEqual(c.get(url,base_url=INTERNAL,headers=headers).status_code,403)
+        set_sharing(True,False)
+        self.assertEqual(c.get(url,base_url=BASE,headers=headers).status_code,403)
+        res=c.get(url,base_url=INTERNAL,headers=headers)
+        self.assertEqual(res.status_code,200,res.data)
+        self.assertIsNone(res.json["weight"])
+        self.assertIsNone(res.json["burn"])
+        self.assertNotIn(b"234",res.data)
+    def test_own_checkoffs_with_csrf(self):
+        f=self.get_form("/competition","/competition/check")
+        self.assertEqual(self.client.post("/competition/check",base_url=BASE,data={**f,"csrf":"wrong"}).status_code,400)
+        self.assertEqual(self.client.post("/competition/check",base_url=BASE,data=f).status_code,303)
+        self.assertTrue(get_checkoffs(NOW,NOW).get(NOW))
+        self.assertEqual(self.client.post("/competition/check",base_url=BASE,data=f).status_code,409)
+    def test_settings_and_manual_goal(self):
+        f=self.get_form("/competition","/competition/settings")
+        res=self.client.post("/competition/settings",base_url=BASE,data={**f,"name-0":"Liquid IV","days-0":"4","source-0":"manual","protein":"100","steps":"8000","sleep":"7","pizza_loss":"1","higher_loss":"1.5"})
+        self.assertEqual(res.status_code,303,res.data)
+        self.assertEqual(load_settings(NOW-timedelta(days=NOW.weekday()))["goals"][0]["name"],"Liquid IV")
+        self.assertIn(b"Liquid IV",self.client.get("/competition",base_url=BASE).data)
+
+    def test_separate_account_and_peer_payload(self):
+        import json
+        from food import database, finder, ledger, library, pantry, goals
+        from food.competition import save_settings, set_checkoff, build_week, week_start
+        from private_web_competition import fetch_peer
+        from private_web_together import TogetherConfig
+        from contextlib import ExitStack
+        from werkzeug.security import generate_password_hash
+        from private_web import create_app
+        from threading import RLock
+        from unittest.mock import Mock
+        second=self.path.with_name("trish.db")
+        database.initialize_database(second)
+        save_settings(NOW,[{"id":"mine","name":"My private goal","days":4,"source":"manual"}],{"protein":130,"steps":12000,"sleep":7},1,1.5)
+        set_checkoff(NOW,NOW,"goal:mine",True)
+        with ExitStack() as stack:
+            for m in (database,finder,ledger,library,pantry,goals):
+                stack.enter_context(patch.object(m,"DATABASE_PATH",second))
+            self.assertFalse(sharing()["scores"])
+            save_settings(NOW,[{"id":"hers","name":"Her own goal","days":7,"source":"manual"}],{"protein":90,"steps":6000,"sleep":7},1,1.5)
+            set_sharing(True,True)
+            set_checkoff(NOW,NOW,"goal:hers",True)
+            app=create_app(secret="y"*64,password_hash=generate_password_hash("other"),today=lambda:NOW,
+               metrics=lambda d:{},sync=Mock(),mutation_lock=RLock(),
+               report_reader=lambda *a:{"sheet_available":True,"completed":{"records_by_date":{str(NOW):{"steps":6000,"sleep_hours":7,"weight":124}}}},
+               together_config=TogetherConfig("Trish","Tracy","healthcoach.tcpbotlab.com",5080,TOKEN))
+            c=app.test_client()
+            self.assertEqual(c.get("/internal/competition?week="+WEEK,base_url="http://healthcoach-trish.tcpbotlab.com",headers={"Authorization":"Bearer "+'x'*48}).status_code,401)
+            peer=c.get("/internal/competition?week="+WEEK,base_url="http://healthcoach-trish.tcpbotlab.com",headers={"Authorization":"Bearer "+TOKEN})
+            self.assertEqual(peer.status_code,200)
+            self.assertEqual(peer.json["goals"][0]["name"],"Her own goal")
+            self.assertEqual(peer.json["weight"]["average"],124)
+            self.assertIsNone(peer.json["burn"])
+            self.assertNotIn(b"My private goal",peer.data)
+        self.assertEqual(get_checkoffs(NOW,NOW)[NOW],{"goal:mine"})
+        self.assertFalse(sharing()["scores"])
+        set_sharing(True,True)
+        with patch("private_web_competition.fetch_peer",return_value=peer.json):
+            p=self.client.get("/competition",base_url=BASE)
+            self.assertEqual(p.status_code,200)
+            self.assertIn(b"Her own goal",p.data)
+            self.assertIn(b"124",p.data)
+            self.assertNotIn(b'value="goal:hers"',p.data)
+        # A peer response with unapproved private data or oversized data is rejected.
+        with patch("private_web_competition.requests.Session") as session:
+            res=session.return_value.__enter__.return_value.get.return_value.__enter__.return_value
+            res.status_code=200
+            res.raw.read.return_value=json.dumps({**peer.json,"food_diary":[123]}).encode()
+            self.assertIsNone(fetch_peer(self.config,week_start(NOW),NOW))
+            res.raw.read.return_value=b"x"*24577
+            self.assertIsNone(fetch_peer(self.config,week_start(NOW),NOW))
+            res.raw.read.return_value=peer.data
+            self.assertEqual(fetch_peer(self.config,week_start(NOW),NOW),peer.json)
+            self.assertFalse(session.return_value.__enter__.return_value.trust_env)

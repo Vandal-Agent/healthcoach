@@ -1,5 +1,14 @@
+{% if competition_card %}
 <section class="card game-card" id="daily-game">
-<div class="row"><div><p class="eyebrow">DAILY CHALLENGE</p><h2>Health points</h2></div><div><a class="button" href="{{ url_for('leaderboard') }}">Leaderboard</a>{% if together_enabled %} <a class="button" href="{{ url_for('together') }}">Together</a>{% endif %}</div></div>
+<div class="row"><div><p class="eyebrow">DAILY CHALLENGE</p><h2>Competition points</h2></div><a class="button" href="{{ url_for('competition') }}">Competition</a></div>
+<div class="game-score"><strong>{{ 'Pending' if competition_card.total is none else fmt(competition_card.total) }}<small> / 100</small></strong><span class="muted">{{ "Today's" if day==current else "Recorded" }} health and exercise</span></div>
+<progress value="{{ competition_card.total or 0 }}" max="100"></progress>
+<div class="workout-box"><h3>Today's workout options</h3><a class="button" href="{{ url_for('strength_training',day=day) }}">Tower 200 strength</a>
+<p><a class="button" href="{{ url_for('competition') }}#stretching">Stretching workout of the day</a></p><p class="muted">{{ competition_card.stretch.title }} · 15–20 min</p><p><a class="quiet" href="{{ url_for('competition') }}">Check off cardio, strength or flexibility</a> · <a class="quiet" href="{{ url_for('leaderboard') }}">Personal records</a></p></div>
+</section>
+{% else %}
+<section class="card game-card" id="daily-game">
+<div class="row"><div><p class="eyebrow">DAILY CHALLENGE</p><h2>Health points</h2></div><div><a class="button" href="{{ url_for('leaderboard') }}">Leaderboard</a>{% if together_enabled %} <a class="button" href="{{ url_for('competition') }}" >Competition</a>{% endif %}</div></div>
 {% if game %}
 <div class="game-score"><strong>{{ game.score.total }}<small> / 100</small></strong><span class="muted">{{ 'Points so far' if day==current else ('Recorded points' if game.score.complete else 'Incomplete score') }}</span></div>
 <progress value="{{ game.score.total }}" max="100" aria-label="Daily points"></progress>
@@ -18,3 +27,5 @@
 {% endif %}{% if game.strength_plan %}</details>{% endif %}</div>
 {% else %}<p class="muted">Daily scoring begins December 26, 2026.</p>{% endif %}
 </section>
+
+{% endif %}
