@@ -32,6 +32,47 @@ class CompetitionTests(TestCase):
         self.assertIsNone(res.json["weight"])
         self.assertIsNone(res.json["burn"])
         self.assertNotIn(b"234",res.data)
+    def test_competition_reads_real_completed_day_report(self):
+        """Competition must use a period supported by the actual report builder."""
+        from datetime import date
+        from types import SimpleNamespace
+        from private_web_reports import make_reports_reader
+        from food.competition import save_settings
+        with patch("logging.basicConfig"):
+            import app as bot_app
+        self.current=date(2026,12,30)
+        save_settings(self.current,[],{"protein":130,"steps":12000,"sleep":7},1,1.5)
+        rows=[]
+        for d,weight in ((21,235),(22,235),(23,235),(28,234),(29,234),(30,234)):
+            # Today's sleep is deliberately absent; past readings remain present.
+            rows.append([f"12/{d}/2026 05:00 PM","12000","2400","500","" if d==30 else "7:00",
+                         "",str(weight),"","",""]+[""]*10)
+        def sheet(reference_date,days_back):
+            return [row for row in rows if reference_date-timedelta(days=days_back)
+                    <=bot_app.parse_row_date(row)<=reference_date]
+        bot=SimpleNamespace(get_recent_rows_read_only=sheet,
+                            build_completed_day_report_data=bot_app.build_completed_day_report_data)
+        self.reader.side_effect=make_reports_reader(bot)
+        set_sharing(True,True)
+        response=self.app.test_client().get("/internal/competition?week="+WEEK,base_url=INTERNAL,
+                                             headers={"Authorization":"Bearer "+TOKEN})
+        self.assertEqual(response.status_code,200)
+        self.assertEqual(response.json["days"][2]["parts"][2:4],[12.5,None])
+        self.assertEqual(response.json["days"][1]["parts"][2:4],[12.5,12.5])
+        self.assertEqual(response.json["weight"]["loss"],1)
+        with patch("private_web_competition.fetch_peer",return_value=None):
+            page=self.client.get("/competition",base_url=BASE)
+            self.assertEqual(page.status_code,200)
+            self.assertIn(b"Steps <b>12.5 / 12.5",page.data)
+            self.assertIn(b"Sleep <b>Pending / 12.5",page.data)
+
+    def test_sharing_is_accessible_above_long_daily_and_goal_sections(self):
+        page=self.client.get("/competition",base_url=BASE)
+        self.assertEqual(page.status_code,200)
+        self.assertLess(page.data.index(b"Weekly scores"),page.data.index(b'id="sharing"'))
+        self.assertLess(page.data.index(b'id="sharing"'),page.data.index(b"Daily details"))
+        self.assertLess(page.data.index(b'id="sharing"'),page.data.index(b'id="settings"'))
+
     def test_own_checkoffs_with_csrf(self):
         f=self.get_form("/competition","/competition/check")
         self.assertEqual(self.client.post("/competition/check",base_url=BASE,data={**f,"csrf":"wrong"}).status_code,400)

@@ -125,3 +125,5 @@ textarea{width:100%;min-height:80px;padding:10px;border:1px solid #b7c9bf;border
 #settings>form>label,#settings .competition-goal-editor>label{display:block;margin:.5rem 0}
 #settings input[type="number"]{display:block;margin:.15rem 0 .4rem;width:100%;max-width:160px}
 .card>progress{accent-color:#24634f;height:12px;width:100%;border-radius:8px;overflow:hidden}
+
+#sharing button{max-width:100%;white-space:normal;text-align:center}

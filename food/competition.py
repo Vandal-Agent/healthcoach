@@ -241,7 +241,9 @@ def build_week(start,current,reader,activity_receipts=None):
     end=min(start+timedelta(days=6),current)
     settings=load_settings(start)
     try:
-        report=reader(end+timedelta(days=1),"progress",14) or {} if reader else {}
+        # The completed-day report supports 7 or 30 days, not 14.
+        # Read 30 to cover both the selected and prior week in one batch.
+        report=reader(end+timedelta(days=1),"progress",30) or {} if reader else {}
     except Exception:
         report={}
     available=bool(report.get("sheet_available"))
