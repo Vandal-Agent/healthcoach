@@ -27,7 +27,7 @@ class ReportsRepeatNavigationTests(TestCase):
         login = self.client.get("/login")
         csrf = re.search(rb'name="csrf" value="([^"\s]+)"', login.data)[1].decode()
         self.client.post("/login", data={"csrf":csrf, "password":"test-password"})
-        home = self.client.get("/")
+        home = self.client.get("/food")
         self.assertEqual(home.status_code, 200)
         self.assertIn(b"/reports", home.data)
         self.assertIn(b"Repeat", home.data)

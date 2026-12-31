@@ -25,7 +25,7 @@ class MealTargetTests(TestCase):
     def test_default_optional_and_no_schema_on_get(self):
         self.assertEqual(self.client.get("/meal-targets").status_code,302)
         self.login()
-        home=self.client.get("/")
+        home=self.client.get("/food")
         self.assertIn(b"Meal targets",home.data)
         self.assertNotIn(b"data-meal-target=",home.data)
         self.assertEqual(self.client.get("/meal-targets").status_code,200)
@@ -41,7 +41,7 @@ class MealTargetTests(TestCase):
         self.assertEqual(self.client.post("/meal-targets",data=data).status_code,409)
         self.assertEqual(ledger.list_food_entries(entry_date=self.day),before)
         self.assertEqual(self.synced,[])
-        home=self.client.get("/")
+        home=self.client.get("/food")
         target=self.target_card(home,"breakfast")
         self.assertIn(b"95",target);self.assertIn(b"500",target)
         self.assertIn(b"0.5",target);self.assertIn(b"35",target)
@@ -52,7 +52,7 @@ class MealTargetTests(TestCase):
         settings=self.client.get("/meal-targets")
         self.assertIn(b'value="500"',settings.data)
         self.assertEqual(self.client.post("/meal-targets",data=self.settings(settings)).status_code,303)
-        self.assertNotIn(b"data-meal-target=",self.client.get("/").data)
+        self.assertNotIn(b"data-meal-target=",self.client.get("/food").data)
 
     def test_snack_aggregate_partial_and_historical_reference(self):
         self.login()
@@ -66,7 +66,7 @@ class MealTargetTests(TestCase):
         form=self.client.get("/meal-targets")
         data=self.settings(form,snack_calories="600",snack_protein="20",lunch_calories="500")
         self.assertEqual(self.client.post("/meal-targets",data=data).status_code,303)
-        home=self.client.get("/")
+        home=self.client.get("/food")
         snack=self.target_card(home,"snack")
         self.assertIn(b"405",snack);self.assertIn(b"1.5",snack)
         self.assertIn(b"Known values only",snack)
@@ -143,7 +143,7 @@ class MealTargetTests(TestCase):
         form=self.client.get("/meal-targets")
         self.assertEqual(self.client.post("/meal-targets",data=self.settings(form,
             lunch_calories="600",lunch_protein="30",dinner_protein="40")).status_code,303)
-        home=self.client.get("/")
+        home=self.client.get("/food")
         lunch=self.target_card(home,"lunch")
         self.assertIn(b"0 / 600 kcal",lunch)
         self.assertIn(b"0 / 30 g",lunch)

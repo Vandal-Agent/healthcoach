@@ -140,3 +140,25 @@ class CompetitionTests(TestCase):
             res.raw.read.return_value=peer.data
             self.assertEqual(fetch_peer(self.config,week_start(NOW),NOW),peer.json)
             self.assertFalse(session.return_value.__enter__.return_value.trust_env)
+
+    def test_home_navigation_reuses_own_competition_score_and_links(self):
+        from food.competition import set_checkoff
+        set_checkoff(self.current,self.current,"home_cardio",True)
+        with patch("private_web_competition.fetch_peer") as fetch:
+            page=self.client.get("/",base_url=BASE)
+            self.assertEqual(page.status_code,200)
+            self.assertIn(b'Today 75 / 100',page.data)
+            self.assertIn(b'Workout recorded today',page.data)
+            self.assertNotIn(b'Trish',page.data)
+            exercise=self.client.get("/exercise",base_url=BASE)
+            self.assertEqual(exercise.status_code,200)
+            self.assertIn(b'/competition?section=stretching#stretching',exercise.data)
+            self.assertIn(b'/competition#workout-tally',exercise.data)
+            self.assertIn(b'/competition#day-2026-12-29',exercise.data)
+            settings=self.client.get("/settings",base_url=BASE)
+            self.assertIn(b'/competition?section=settings#settings',settings.data)
+            self.assertIn(b'/competition?section=sharing#sharing',settings.data)
+            fetch.assert_not_called()
+            for section in ("stretching","settings","sharing"):
+                response=self.client.get("/competition?section="+section,base_url=BASE)
+                self.assertRegex(response.data,rb'id="'+section.encode()+rb'"\s+open')

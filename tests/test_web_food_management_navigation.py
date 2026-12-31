@@ -25,7 +25,7 @@ class WebFoodManagementNavigationTests(TestCase):
         form=self.client.get("/login")
         token=re.search(rb'name="csrf" value="([^"]+)"',form.data)[1].decode()
         self.client.post("/login",data={"csrf":token,"password":"test-password"})
-        home=self.client.get("/")
+        home=self.client.get("/food")
         self.assertEqual(home.status_code,200)
         self.assertIn(b"Saved Recipes",home.data)
         self.assertIn(b"/recipes",home.data)

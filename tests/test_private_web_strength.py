@@ -33,7 +33,7 @@ def sample(result,kind="finish",**override):
 def test_dashboard_and_private_route(web):
     day,build=web
     app,client=build()
-    home=client.get("/")
+    home=client.get("/exercise")
     assert b"Tower 200" in home.data
     assert b"/strength" in home.data
     assert app.test_client().get("/strength").status_code==302
@@ -43,7 +43,7 @@ def test_dashboard_and_private_route(web):
     assert b"Day 1" in html.data
     assert b"Upper body A" in html.data
     assert b"Monday" not in html.data
-    assert b"Workout of the day" in client.get("/").data
+    assert b"Workout of the day" in client.get("/exercise").data
 
 def test_record_finish_reopen_history_and_no_double_credit(web):
     from food.daily_workouts import read_workout_completions,set_workout_completion
@@ -60,7 +60,7 @@ def test_record_finish_reopen_history_and_no_double_credit(web):
     finished=client.post("/strength",data=sample(saved),follow_redirects=True)
     assert finished.status_code==200
     assert b"Strength workout completed" in finished.data
-    assert b"Strength workout completed" in client.get("/").data
+    assert b"Strength workout completed" in client.get("/exercise").data
     assert read_workout_completions(day[0],day[0])=={day[0]:"workout"}
     reopened=client.post("/strength",data={**fields(finished),"kind":"reopen"},follow_redirects=True)
     assert reopened.status_code==200
@@ -111,7 +111,7 @@ def test_strength_and_recovery_report_single_award(web):
     _,client=build()
     set_workout_completion(day[0],"recovery")
     assert client.post("/strength",data=sample(client.get("/strength"))).status_code==303
-    home=client.get("/")
+    home=client.get("/exercise")
     assert home.data.count("completed · 20 points".encode())==1
     assert b"No extra points" in home.data
 

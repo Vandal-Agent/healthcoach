@@ -166,7 +166,10 @@ with patch.object(bot,"get_recent_rows_read_only",return_value=[]),patch.object(
     response=client.post("/add",base_url=base,data={"csrf":token(page.data,"csrf"),"action":token(page.data,"action"),"day":day,"meal":"breakfast","food_id":str(fid),"quantity":"1"})
     assert response.status_code==303, response.status_code
     home=client.get("/",base_url=base)
-    assert home.status_code==200 and marker.encode() in home.data and other.encode() not in home.data
+    assert home.status_code==200 and b'105 kcal logged' in home.data
+    assert marker.encode() not in home.data and other.encode() not in home.data
+    food=client.get("/food",base_url=base)
+    assert food.status_code==200 and marker.encode() in food.data and other.encode() not in food.data
     report=client.get("/reports/export",base_url=base)
     csv=client.post("/reports/export",base_url=base,data={"csrf":token(report.data,"csrf"),"start":day,"end":day,"format":"food"})
     assert csv.status_code==200 and marker.encode() in csv.data and other.encode() not in csv.data

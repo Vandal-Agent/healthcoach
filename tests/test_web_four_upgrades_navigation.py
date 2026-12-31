@@ -11,7 +11,7 @@ class FourUpgradeNavigationTests(TestCase):
     def test_home_reports_and_meal_paths(self):
         self.login()
         before=ledger.list_food_entries(entry_date=self.day)
-        home=self.client.get("/")
+        home=self.client.get("/food")
         self.assertIn(b"/health/sync",home.data)
         self.assertIn(b"/scan-barcode",home.data)
         reports=self.client.get("/reports")

@@ -1,0 +1,11 @@
+{% macro icon(name) %}
+<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+{% if name=='home' %}<path d="m3 10 9-7 9 7v10h-6v-6H9v6H3z"/>
+{% elif name=='food' %}<path d="M5 3v7a3 3 0 0 0 6 0V3M8 3v18M18 3c-3 3-4 7-4 10h5V3zM19 13v8"/>
+{% elif name=='health' %}<path d="M12 21S3 16 3 9a5 5 0 0 1 9-3 5 5 0 0 1 9 3c0 7-9 12-9 12Z"/><path d="M5.6 12h3l1.8-3 2.1 6 2-3h3.9"/>
+{% elif name=='exercise' %}<path d="M3 9v6M6 6v12M18 6v12M21 9v6M6 12h12"/>
+{% elif name=='competition' %}<path d="M7 3h10v6c0 4-2 6-5 6s-5-2-5-6zM7 5H3v3c0 3 2 4 5 4M17 5h4v3c0 3-2 4-5 4M12 15v5M8 21h8"/>
+{% elif name=='reports' %}<path d="M3 20h18M5 17V12h3v5M10 17V8h3v9M15 17V4h3v13"/>
+{% endif %}
+</svg>
+{% endmacro %}

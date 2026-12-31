@@ -45,7 +45,7 @@ class DashboardTests(TestCase):
         return re.search(rb'<section[^>]+data-metric="'+key.encode()+rb'"[^>]*>.*?</section>',response.data,re.S)[0]
 
     def test_no_food_is_unknown_not_zero(self):
-        response=self.client.get("/")
+        response=self.client.get("/food")
         self.assertEqual(response.status_code,200)
         self.assertIn(b"No food logged",self.card(response,"calories"))
         self.assertNotIn(b"remaining",self.card(response,"calories"))
@@ -55,7 +55,7 @@ class DashboardTests(TestCase):
 
     def test_complete_food_progress_and_destinations(self):
         self.add("Lunch",1200,100)
-        response=self.client.get("/")
+        response=self.client.get("/food")
         self.assertIn(b"1,200",self.card(response,"calories"))
         self.assertIn(b"600",self.card(response,"calories"))
         self.assertIn(b"750",self.card(response,"calories"))
@@ -72,13 +72,13 @@ class DashboardTests(TestCase):
 
     def test_partial_nutrition_independent(self):
         self.add("Unknown protein",1600,None)
-        response=self.client.get("/")
+        response=self.client.get("/food")
         self.assertIn(b"200",self.card(response,"calories"))
         self.assertIn(b"350",self.card(response,"calories"))
         self.assertIn(b"Protein unavailable",self.card(response,"protein"))
         self.assertNotIn(b"remaining",self.card(response,"protein"))
         self.add("Known protein",300,50)
-        response=self.client.get("/")
+        response=self.client.get("/food")
         self.assertIn(b"Within target range",self.card(response,"calories"))
         self.assertIn(b"50",self.card(response,"protein"))
         self.assertIn(b"Known values only",self.card(response,"protein"))
@@ -87,7 +87,7 @@ class DashboardTests(TestCase):
     def test_above_target_and_yesterday_exact(self):
         self.add("Big meal",2200,150)
         self.add("Yesterday breakfast",300,20,date(2026,12,23))
-        response=self.client.get("/")
+        response=self.client.get("/food")
         self.assertIn(b"250 kcal above",self.card(response,"calories"))
         self.assertIn(b"Goal met",self.card(response,"protein"))
         response=self.client.get("/?day=2026-12-23")
@@ -98,12 +98,12 @@ class DashboardTests(TestCase):
 
     def test_unknown_calories_do_not_block_known_protein_progress(self):
         self.add("Unknown calories",None,65)
-        response=self.client.get("/")
+        response=self.client.get("/food")
         self.assertIn(b"Calories unavailable",self.card(response,"calories"))
         self.assertNotIn(b"remaining",self.card(response,"calories"))
         self.assertIn(b"65 g remaining",self.card(response,"protein"))
         self.add("Known calories",500,30)
-        response=self.client.get("/")
+        response=self.client.get("/food")
         self.assertIn(b"500",self.card(response,"calories"))
         self.assertIn(b"Known values only",self.card(response,"calories"))
         self.assertNotIn(b"remaining",self.card(response,"calories"))
@@ -111,7 +111,76 @@ class DashboardTests(TestCase):
 
     def test_missing_metrics_show_no_fake_weight_or_steps(self):
         self.metrics.return_value={}
-        response=self.client.get("/")
+        response=self.client.get("/food")
         self.assertIn(b"Not recorded",self.card(response,"steps"))
         self.assertIn(b"Not recorded",self.card(response,"weight"))
         self.assertIn(b"Weight history",self.card(response,"weight"))
+
+
+    def test_startup_has_five_destinations_and_not_the_long_diary(self):
+        self.add("Breakfast fixture", 1200, 100)
+        response=self.client.get("/")
+        self.assertEqual(response.status_code,200)
+        for section in ("food","health","exercise","competition","reports"):
+            self.assertIn(f'data-home-section="{section}"'.encode(),response.data)
+        self.assertIn(b"600",response.data)
+        self.assertIn(b"750",response.data)
+        self.assertIn(b"100 / 130",response.data)
+        self.assertIn(b"0 steps",response.data)
+        self.assertNotIn(b"Breakfast fixture",response.data)
+        self.assertNotIn(b'id="log-food"',response.data)
+        self.assertIn(b'/settings',response.data)
+        self.assertIn(b'aria-current="page"',response.data)
+
+    def test_food_has_direct_recipe_and_logging_links(self):
+        response=self.client.get("/food")
+        self.assertEqual(response.status_code,200)
+        self.assertIn(b"Create recipe",response.data)
+        self.assertIn(b"Saved Recipes",response.data)
+        self.assertIn(b'id="log-food"',response.data)
+        self.assertLess(response.data.index(b"Create recipe"),response.data.index(b"Meals logged"))
+
+    def test_exercise_and_settings_have_existing_destinations(self):
+        response=self.client.get("/exercise")
+        self.assertEqual(response.status_code,200)
+        self.assertIn(b"Tower 200",response.data)
+        self.assertIn(b"/strength",response.data)
+        settings=self.client.get("/settings")
+        self.assertEqual(settings.status_code,200)
+        self.assertIn(b"/score-settings",settings.data)
+        self.assertIn(b"/health/sync",settings.data)
+
+    def test_startup_marks_missing_and_partial_data(self):
+        self.metrics.return_value={}
+        self.add("Partial",None,35)
+        self.add("Known",500,None)
+        response=self.client.get("/")
+        self.assertIn(b"Known calories",response.data)
+        self.assertIn(b"Known protein",response.data)
+        self.assertIn(b"Health readings pending",response.data)
+        self.assertNotIn(b"remaining",response.data)
+
+    def test_new_destinations_are_private(self):
+        anonymous=self.app.test_client()
+        for path in ("/","/food","/exercise","/settings"):
+            self.assertEqual(anonymous.get(path).status_code,302)
+
+    def test_landing_uses_account_specific_protein_target(self):
+        self.add("Sample",500,45)
+        with patch("private_web.DAILY_PROTEIN_GOAL_G",90):
+            page=self.client.get("/")
+        self.assertIn(b"Protein 45 / 90 g",page.data)
+        self.assertNotIn(b"45 / 130",page.data)
+
+    def test_read_only_landing_links_resolve_without_write_controls(self):
+        app=private_web.create_app(secret="x"*64,password_hash=generate_password_hash("test-pw"),
+            today=lambda:self.day,metrics=lambda day:{},secure=False)
+        client=app.test_client()
+        token=re.search(rb'name="csrf" value="([^"]+)"',client.get("/login").data)[1].decode()
+        client.post("/login",data={"csrf":token,"password":"test-pw"})
+        response=client.get("/")
+        self.assertIn(b'data-home-section="health" href="/reports?view=heart"',response.data)
+        self.assertIn(b'data-home-section="competition" href="/leaderboard"',response.data)
+        for path in ("/food","/exercise","/settings"):
+            self.assertEqual(client.get(path).status_code,200)
+        self.assertNotIn(b"Create recipe",client.get("/food").data)

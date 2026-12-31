@@ -36,7 +36,7 @@ class GameWebTests(TestCase):
         return {k.decode():v.decode() for k,v in re.findall(rb'name="(csrf|action|day)" value="([^"]+)"',form)}
 
     def test_home_game_and_primary_logging(self):
-        page=self.client.get("/")
+        page=self.client.get("/food")
         self.assertEqual(page.status_code,200)
         self.assertIn(b"Workout of the day",page.data)
         self.assertIn(b"Leaderboard",page.data)
@@ -45,7 +45,7 @@ class GameWebTests(TestCase):
         self.metrics.assert_called_once_with(self.day)
 
     def test_complete_recovery_undo_and_replay(self):
-        page=self.client.get("/")
+        page=self.client.get("/exercise")
         fields=self.fields(page.data)
         res=self.client.post("/workout/complete",data={**fields,"kind":"recovery"},follow_redirects=True)
         self.assertEqual(res.status_code,200)
@@ -56,7 +56,7 @@ class GameWebTests(TestCase):
         self.assertNotIn(b"Recovery completed",undo.data)
 
     def test_invalid_day_and_csrf(self):
-        fields=self.fields(self.client.get("/").data)
+        fields=self.fields(self.client.get("/exercise").data)
         self.assertEqual(self.client.post("/workout/complete",data={**fields,"day":"2026-12-30","kind":"workout"}).status_code,400)
         self.assertEqual(self.client.post("/workout/complete",data={**fields,"csrf":"bad","kind":"workout"}).status_code,400)
         self.assertEqual(self.client.post("/workout/complete",data={**fields,"kind":"bogus"}).status_code,400)
@@ -98,15 +98,16 @@ class GameWebTests(TestCase):
         form=client.get("/login")
         token=re.search(rb'name="csrf" value="([^"]+)"',form.data)[1].decode()
         client.post("/login",data={"csrf":token,"password":"test-pw"})
-        home=client.get("/")
+        home=client.get("/exercise")
         self.assertNotIn(b'action="/workout/complete"',home.data)
         token=re.search(rb'name="csrf" value="([^"]+)"',home.data)[1].decode()
         self.assertEqual(client.post("/workout/complete",data={"csrf":token,"day":str(self.day),"kind":"workout"}).status_code,403)
 
     def test_food_tools_tab_opens_tools_for_selected_day(self):
         r=self.client.get("/?day=2026-12-28")
-        href=re.search(rb'<a href="([^"]+#food-tools)">Food tools</a>',r.data)[1].decode().replace("&amp;","&")
-        tools=self.client.get(href)
+        self.assertIn(b'id="food-tools"',r.data)
+        # Legacy links from older bookmarks still open the same dated tools.
+        tools=self.client.get("/?day=2026-12-28&tools=1#food-tools")
         self.assertIn(b'id="food-tools" open',tools.data)
         self.assertIn(b'day=2026-12-28',tools.data)
 

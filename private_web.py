@@ -238,6 +238,18 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
                 "icons":[{"src":"/web_static/icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any"},
                          {"src":"/web_static/icon.png","sizes":"192x192","type":"image/png"}]}
 
+    @app.get("/food")
+    def food_home():
+        return home()
+
+    @app.get("/exercise")
+    def exercise_home():
+        return home()
+
+    @app.get("/settings")
+    def navigation_settings():
+        return render_template("navigation_settings.html", goal_editor_available=sync is not None and report_reader is not None)
+
     @app.get("/")
     def home():
         day = selected_day(request.args.get("day"))
@@ -270,6 +282,7 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
         from private_web_game import game_state
         game = game_state(day,today(),entries,readings.get("_game_readings",readings),sync is not None,issue)
         competition_card = None
+        activity = set()
         if together_config is not None:
             from food.competition import START, daily_points, load_settings, get_checkoffs, week_start, stretch_for_day, ACTIVITIES
             if day >= START:
@@ -283,7 +296,15 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
                                         "stretch":stretch_for_day(day)}
                 except Exception:
                     competition_card = {"parts":[None]*5,"total":None,"stretch":stretch_for_day(day)}
-        return render_template("home.html", game=game, competition_card=competition_card, day=day, current=today(), previous=today()-timedelta(days=1),
+        # Explicit dates and old tools links retain the existing detailed view.
+        if request.endpoint == "exercise_home":
+            template = "exercise_home.html"
+        elif request.endpoint == "food_home" or request.args.get("day") is not None or request.args.get("tools") is not None:
+            template = "home.html"
+        else:
+            template = "landing.html"
+        return render_template(template, game=game, competition_card=competition_card, day=day, current=today(), previous=today()-timedelta(days=1),
+            activity=activity,
             calories=calories, protein=protein, groups=groups, readings=readings, steps=steps, weight=weight,
             low=low, high=high, protein_goal=DAILY_PROTEIN_GOAL_G,
             meal_progress=meal_progress, meal_targets_available=meal_targets_available,

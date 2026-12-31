@@ -52,7 +52,7 @@ class RestaurantTests(TestCase):
             self.assertIn(text,res.data)
         self.online.assert_not_called()
         self.assertEqual(ledger.get_daily_totals(self.day)["calories"],450)
-        self.assertIn(b"/restaurant",self.client.get("/").data)
+        self.assertIn(b"/restaurant",self.client.get("/food").data)
     def test_online_explicit_and_once(self):
         page=self.client.get("/restaurant?query=Test+Cafe")
         path="/restaurant/online"

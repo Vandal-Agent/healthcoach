@@ -51,7 +51,7 @@ class PrivateWebTests(TestCase):
         self.assertEqual(self.client.get("/").status_code, 302)
         self.assertEqual(self.client.post("/login", data={"password":"test-password"}).status_code, 400)
         self.login()
-        r = self.client.get("/")
+        r = self.client.get("/food")
         self.assertIn(b"Test apple", r.data)
         self.assertIn("no-store", r.headers["Cache-Control"])
         self.assertIn(b"95", r.data)
@@ -161,7 +161,7 @@ class PrivateWebTests(TestCase):
 
     def test_favorites_dashboard_and_meal_navigation(self):
         self.login()
-        home=self.client.get("/")
+        home=self.client.get("/food")
         self.assertIn(b"Manage favorites",home.data)
         self.assertIn(b"/favorites?",home.data)
         self.assertNotIn(b"Log from photo",home.data)
@@ -174,7 +174,7 @@ class PrivateWebTests(TestCase):
             photo_reader=lambda *args,**kwargs:None)
         self.client=photo_app.test_client()
         self.login()
-        home=self.client.get("/")
+        home=self.client.get("/food")
         self.assertIn(b"Log from photo",home.data)
         self.assertIn(b"/photo?",home.data)
         meal=self.client.get(f"/add?day={self.day}&meal=breakfast")

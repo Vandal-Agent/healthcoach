@@ -10,7 +10,7 @@ class ScoreSettingsTests(TestCase):
         return {k.decode():v.decode() for k,v in re.findall(rb'name="(csrf|action|day)" value="([^"]+)"',form)}
 
     def test_settings_link_on_home(self):
-        r=self.client.get("/")
+        r=self.client.get("/settings")
         self.assertIn(b"/score-settings",r.data)
 
     def test_versioned_targets_and_replay(self):
@@ -27,7 +27,7 @@ class ScoreSettingsTests(TestCase):
         self.assertEqual(load_targets_for_day(self.day)["steps"],12000)
         self.assertEqual(load_targets_for_day(self.day+timedelta(days=1))["steps"],6000)
         self.day+=timedelta(days=1)
-        page=self.client.get("/")
+        page=self.client.get("/exercise")
         self.assertIn(b"6,000 steps scoring reference",page.data)
         previous=self.client.get("/?day=2026-12-29")
         self.assertIn(b"12,000 steps scoring reference",previous.data)
@@ -75,5 +75,5 @@ class ScoreSettingsTests(TestCase):
         self.assertIn(b"Some records are unavailable",page.data)
         self.assertIn(b"Not enough completed scores",page.data)
         with patch("private_web_game.load_targets_for_day",side_effect=OSError("offline")):
-            home=self.client.get("/")
+            home=self.client.get("/exercise")
         self.assertIn(b"Pending: scoring references unavailable",home.data)
