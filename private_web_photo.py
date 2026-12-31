@@ -13,6 +13,7 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 
 from food import ledger, library, pantry
 from food.label_preview_actions import NUTRIENTS, save_confirmed_label_food
+from private_web_save_favorites import selected_meal_favorites, save_meal_favorites
 
 MAX_UPLOAD_BYTES = 6 * 1024 * 1024
 MAX_PHOTO_BODY = MAX_UPLOAD_BYTES + 16 * 1024
@@ -351,6 +352,9 @@ def register_photo_routes(app, *, reader, barcode_lookup, today, selected_day, m
             abort(403)
         state=current("confirm")
         scan=state["scan"]
+        selected_favorites = selected_meal_favorites()
+        if scan["kind"]=="meal" and selected_favorites:
+            abort(400,"Visual meal estimates are not available as saved food favorites.")
         if scan["kind"]=="barcode" and scan["community"] and request.form.get("compared")!="yes":
             abort(400,"Confirm you compared the product and nutrition with the package first.")
         day=selected_day(state["day"])
@@ -391,6 +395,7 @@ def register_photo_routes(app, *, reader, barcode_lookup, today, selected_day, m
                 # Storage helpers may have completed one step; never retry
                 # automatically and never reveal raw provider/database errors.
                 abort(503,"Could not finish saving. Check Pantry and the food log before trying again.")
+            save_meal_favorites(food_id, selected_favorites)
         if op=="save":
             return redirect(url_for("library_view",kind="pantry"),code=303)
         return redirect(url_for("home",day=day),code=303)

@@ -19,7 +19,7 @@ def numeric(v, limit=100000):
         return None
     return n if isfinite(n) and 0<=n<=limit else None
 
-def candidates(query, mode='auto'):
+def candidates(query, mode='auto', *, allow_incomplete=False):
     result=[]; unavailable=False
     try:
         barcode=usda.normalize_barcode(query)
@@ -44,7 +44,8 @@ def candidates(query, mode='auto'):
     if not result and mode!="usda":
         try:
             if barcode:
-                found=off.lookup_open_food_facts_barcode_nutrition(barcode)
+                found=(off.lookup_open_food_facts_barcode_nutrition(barcode,allow_incomplete=True)
+                           if allow_incomplete else off.lookup_open_food_facts_barcode_nutrition(barcode))
                 if found.get("found"):
                     result.append(dict(provider="off",id=barcode,name=clean(found["food"]["canonical_name"]),brand=clean(found["food"].get("brand")),kind="Community product"))
             else:
@@ -65,9 +66,10 @@ def candidates(query, mode='auto'):
     if mode=="usda" and not os.getenv("USDA_FDC_API_KEY"): unavailable=True
     return result,unavailable
 
-def detail(candidate):
+def detail(candidate, *, allow_incomplete=False):
     if candidate["provider"]=="off":
-        result=off.lookup_open_food_facts_barcode_nutrition(candidate["id"])
+        result=(off.lookup_open_food_facts_barcode_nutrition(candidate["id"],allow_incomplete=True)
+                if allow_incomplete else off.lookup_open_food_facts_barcode_nutrition(candidate["id"]))
         if not result.get("found"): return None
         f=result["food"]; n=result["nutrition"]
         name=clean(f.get("canonical_name")); brand=clean(f.get("brand")) or None
@@ -81,22 +83,31 @@ def detail(candidate):
         name=clean(record.get("description")); brand=clean(record.get("brandName") or record.get("brandOwner")) or None
         if record.get("dataType")=="Branded":
             amount=numeric(record.get("servingSize")); unit=clean(record.get("servingSizeUnit"),30)
-            if not amount or unit.lower() not in {"g","gram","grams","grm","ml","milliliter","milliliters","mlt"}: return None
-            unit="g" if unit.lower() in {"g","gram","grams","grm"} else "mL"
-            household=clean(record.get("householdServingFullText"),100)
-            serving=f"{amount:g} {unit}"
-            if household: serving=f"{household} ({serving})"
-            n=usda.extract_label_nutrients(record)
-            if n.get("calories") is None and unit=="g":
-                n=usda.scale_nutrients(per_100g=usda.extract_nutrients_per_100g(record),gram_weight=amount)
+            if not amount or unit.lower() not in {"g","gram","grams","grm","ml","milliliter","milliliters","mlt"}:
+                if not allow_incomplete: return None
+                # No reliable serving basis, so request every label value.
+                amount=None;unit="";serving="";n={}
+            else:
+                unit="g" if unit.lower() in {"g","gram","grams","grm"} else "mL"
+                household=clean(record.get("householdServingFullText"),100)
+                serving=f"{amount:g} {unit}"
+                if household: serving=f"{household} ({serving})"
+                n=usda.extract_label_nutrients(record)
+                if n.get("calories") is None and unit=="g":
+                    scaled=usda.scale_nutrients(per_100g=usda.extract_nutrients_per_100g(record),gram_weight=amount)
+                    n=({k:n[k] if n.get(k) is not None else scaled.get(k) for k in FIELDS}
+                       if allow_incomplete else scaled)
         else:
             amount=100;unit="g";serving="100 g (USDA reference)"
             n=usda.extract_nutrients_per_100g(record)
         status="verified";source="fdc.nal.usda.gov";source_id=f'fdc-{candidate["id"]}'
         url=f'https://fdc.nal.usda.gov/fdc-app.html#/food-details/{candidate["id"]}/nutrients'
-    if not name or not serving or not amount or not unit or name!=candidate["name"] or clean(brand)!=candidate["brand"]:
+    if not name or name!=candidate["name"] or clean(brand)!=candidate["brand"]:
         return None
+    if not serving or not amount or not unit:
+        if not allow_incomplete: return None
+        n={}
     nutrients={k:numeric(n.get(k)) for k in FIELDS}
-    if nutrients["calories"] is None: return None
+    if nutrients["calories"] is None and not allow_incomplete: return None
     return dict(canonical_name=name,brand=brand,serving_description=serving,serving_amount=amount,serving_unit=unit,
         verification_status=status,verification_source=source,source_item_id=source_id,source_url=url,**nutrients)

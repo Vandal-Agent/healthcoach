@@ -9,6 +9,7 @@ from food import finder, ledger, library, online_lookup
 from food.database import build_search_key
 from private_web_nutrition import display_value
 from private_web_barcode_scan import normalize_scanned_barcode
+from private_web_save_favorites import selected_meal_favorites, save_meal_favorites
 
 TTL=900
 def match(food):
@@ -144,6 +145,7 @@ def register_online_food_routes(app,*,writable,today,selected_day,meal_value,iss
     def online_food_confirm():
         ensure()
         if request.form.get("confirmed")!="yes": abort(400,"Confirm the reviewed entry.")
+        selected_favorites = selected_meal_favorites()
         state=take("confirm")
         food=state["food"]
         if food["verification_status"]!="verified" and request.form.get("label_checked")!="yes":
@@ -163,5 +165,6 @@ def register_online_food_routes(app,*,writable,today,selected_day,meal_value,iss
                     original_text="Confirmed online nutrition · "+food["source_url"],user_confirmed=True)
             except Exception: abort(503,"Could not finish logging. Check your food diary and Food Library before retrying; a nutrition record may have been saved.")
             sync_after(day)
+            save_meal_favorites(fid, selected_favorites)
         return redirect(url_for("home",day=day),code=303)
     return forget

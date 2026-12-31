@@ -10,6 +10,21 @@ from food.barcode_provider import (
 
 
 class BarcodeProviderTests(unittest.TestCase):
+    @patch("food.barcode_provider.requests.get")
+    def test_recipe_only_partial_mode_exposes_missing_label_without_guess(self, mock_get):
+        mock_get.return_value.json.return_value = {
+            "code": "0038024300264", "product": {"product_name": "Baking Spray",
+            "brands": "Test Brand", "serving_size": None,
+            "nutriments": {"energy-kcal_100g": 100, "proteins_serving": 4}},
+        }
+        self.assertFalse(lookup_open_food_facts_barcode_nutrition("038024300264")["found"])
+        partial = lookup_open_food_facts_barcode_nutrition("038024300264", allow_incomplete=True)
+        self.assertTrue(partial["found"])
+        self.assertEqual(partial["food"]["canonical_name"],"Baking Spray")
+        self.assertFalse(partial["food"]["serving_description"])
+        self.assertIsNone(partial["nutrition"]["calories"])
+        self.assertIsNone(partial["nutrition"]["protein_g"])
+
     @patch(
         "food.barcode_provider.lookup_usda_barcode_nutrition"
     )

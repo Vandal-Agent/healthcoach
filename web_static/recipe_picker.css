@@ -10,3 +10,6 @@
 .recipe-results{max-height:290px;overflow-y:auto}
 .recipe-food-option,#recipe-provider-results button{white-space:normal;overflow-wrap:anywhere;max-width:100%}
 #recipe-provider-results label input[type=checkbox]{width:22px;min-height:22px;vertical-align:middle;margin-right:.4rem}
+
+.recipe-favorite-options{margin:1rem 0;padding-top:.75rem;border-top:1px solid #dce7df}
+.recipe-favorite-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 .5rem}

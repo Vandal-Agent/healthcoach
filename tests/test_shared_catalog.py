@@ -199,6 +199,63 @@ for i in range(8): pantry.add_pantry_item(display_name=sys.argv[3]+str(i))
             with database.get_connection(b) as c:
                 self.assertEqual(c.execute("SELECT canonical_name FROM food_favorites JOIN foods USING(food_id)").fetchone()[0],"Milk")
 
+    def test_web_save_favorites_remain_private_with_shared_food_and_recipe(self):
+        from datetime import date
+        from unittest.mock import Mock
+        from werkzeug.security import generate_password_hash
+        from private_web import create_app
+        from food import finder, recipes
+        import re
+        a,b,shared=self.seed()
+        password=generate_password_hash("test-pw")
+        def token(page,key):
+            return re.search(rb'name="'+key.encode()+rb'" value="([^"]+)"',page.data)[1].decode()
+        def client():
+            app=create_app(secret="x"*64,password_hash=password,metrics=Mock(return_value={}),
+                           sync=Mock(),today=lambda:date(2026,12,28),secure=False)
+            c=app.test_client()
+            c.post("/login",data={"csrf":token(c.get("/login"),"csrf"),"password":"test-pw"})
+            return c
+        with self.account(a,shared), patch.object(finder,"DATABASE_PATH",a), \
+             patch.object(finder,"initialize_database",lambda:database.initialize_database(a)):
+            c=client()
+            page=c.get("/library/food/add")
+            data={"csrf":token(page,"csrf"),"action":token(page,"action"),
+                  "name":"New household favorite","serving":"1 serving","calories":"100",
+                  "protein_g":"10","carbohydrates_g":"5","fat_g":"2","fiber_g":"0",
+                  "sodium_mg":"10","sugar_g":"0","verification":"label",
+                  "favorite_meals":["breakfast","afternoon snack"]}
+            self.assertEqual(c.post("/library/food/add",data=data).status_code,303)
+            fid=ledger.list_food_favorites()[0]["food_id"]
+            self.assertEqual({f["meal_category"] for f in ledger.list_food_favorites()},
+                             {"breakfast","afternoon snack"})
+            self.assertEqual(ledger.list_food_entries(entry_date="2026-12-28"),[])
+        with self.account(b,shared), patch.object(finder,"DATABASE_PATH",b), \
+             patch.object(finder,"initialize_database",lambda:database.initialize_database(b)), \
+             patch.object(recipes,"DATABASE_PATH",b), \
+             patch.object(recipes,"initialize_database",lambda:database.initialize_database(b)):
+            self.assertEqual(library.get_food(fid)["canonical_name"],"New household favorite")
+            self.assertEqual(ledger.list_food_favorites(),[])
+            c=client()
+            page=c.get("/recipes/new")
+            recipe_form={"csrf":token(page,"csrf"),"action":token(page,"action"),
+                         "name":"Shared recipe favorite","meal_type":"lunch","yield_servings":"1",
+                         "steps":"Mix","ingredient_id":[str(fid)],"amount":["1 serving"]}
+            review=c.post("/recipes/new",data=recipe_form)
+            self.assertEqual(review.status_code,200)
+            data={**recipe_form,"csrf":token(review,"csrf"),"action":token(review,"action"),
+                  "favorite_meals":["lunch","dinner"]}
+            self.assertEqual(c.post("/recipes/new/confirm",data=data).status_code,303)
+            rid=recipes.list_saved_recipes()[0]["food_id"]
+            self.assertEqual({(f["food_id"],f["meal_category"]) for f in ledger.list_food_favorites()},
+                             {(rid,"lunch"),(rid,"dinner")})
+            self.assertEqual(ledger.list_food_entries(entry_date="2026-12-28"),[])
+        with self.account(a,shared), patch.object(recipes,"DATABASE_PATH",a), \
+             patch.object(recipes,"initialize_database",lambda:database.initialize_database(a)):
+            self.assertEqual(recipes.list_saved_recipes()[0]["food_id"],rid)
+            self.assertEqual({(f["food_id"],f["meal_category"]) for f in ledger.list_food_favorites()},
+                             {(fid,"breakfast"),(fid,"afternoon snack")})
+
     def test_coherent_backup(self):
         from scripts.backup_household_catalog import backup_set
         a,b,shared=self.seed()

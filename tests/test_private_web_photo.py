@@ -81,6 +81,26 @@ class PhotoTests(TestCase):
         self.assertEqual(ledger.get_daily_totals(DAY)["calories"],280)
         self.assertEqual(pantry.list_pantry_items()[0]["calories"],140)
         self.assertEqual(self.synced,[DAY])
+    def test_package_save_adds_selected_favorites_without_logging(self):
+        self.login()
+        review=self.review(self.scan(),operation="save")
+        self.assertIn(b'name="favorite_meals" value="breakfast"',review.data)
+        data={"csrf":self.token(review,"csrf"),"action":self.token(review,"action"),
+              "favorite_meals":["breakfast","lunch"]}
+        self.assertEqual(self.client.post("/photo/confirm",data=data).status_code,303)
+        fid=pantry.list_pantry_items()[0]["food_id"]
+        self.assertEqual({(f["food_id"],f["meal_category"],f["quantity"]) for f in ledger.list_food_favorites()},
+                         {(fid,"breakfast",1),(fid,"lunch",1)})
+        self.assertEqual(ledger.list_food_entries(entry_date=DAY),[])
+        self.assertEqual(self.synced,[])
+        self.reader.return_value=MEAL
+        review=self.review(self.scan(),operation="log",name="Test plate",quantity="1")
+        self.assertNotIn(b'name="favorite_meals"',review.data)
+        data={"csrf":self.token(review,"csrf"),"action":self.token(review,"action"),
+              "favorite_meals":["dinner"]}
+        self.assertEqual(self.client.post("/photo/confirm",data=data).status_code,400)
+        self.assertEqual(ledger.list_food_entries(entry_date=DAY),[])
+
     def test_unauthorized_invalid_image_and_provider_failure(self):
         self.assertEqual(self.client.get("/photo").status_code,302)
         self.login()

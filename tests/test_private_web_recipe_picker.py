@@ -86,6 +86,67 @@ class RecipePickerTests(TestCase):
             self.assertEqual(review.status_code,409)
         self.assertEqual(len(finder.list_food_locations()),2)
 
+    def test_incomplete_online_package_can_be_completed_without_leaving_recipe(self):
+        cand={'provider':'off','id':'036000291452','name':'Partial cereal','brand':'Example','kind':'Community product'}
+        food={'canonical_name':'Partial cereal','brand':'Example','serving_description':'30 g','serving_amount':30,'serving_unit':'g',
+              'verification_status':'unverified','verification_source':'Open Food Facts community database','source_item_id':'036000291452',
+              'source_url':'https://world.openfoodfacts.org/product/036000291452','calories':110,'protein_g':3,'carbohydrates_g':20,'fat_g':1,'fiber_g':None,'sugar_g':None,'sodium_mg':10}
+        with patch('food.online_lookup.candidates',return_value=([cand],False)), patch('food.online_lookup.detail',return_value=food):
+            result=self.post('lookup',query='036000291452',barcode_format='gtin').json['candidates'][0]
+            review=self.post('select',candidate=result['candidate'],barcode=result['barcode'],action=result['action'])
+            self.assertEqual(review.status_code,200)
+            self.assertTrue(review.json['needs_label'])
+            self.assertIsNone(review.json['food']['fiber_g'])
+            self.assertEqual(review.json['food']['calories'],110)
+            self.assertEqual(len(finder.list_food_locations()),2)
+            args=dict(food=review.json['food_json'],barcode=review.json['barcode'],action=review.json['action'],confirmed='yes',
+                      label_serving='30 g',label_calories='110',label_protein_g='3',label_carbohydrates_g='20',
+                      label_fat_g='1',label_fiber_g='2',label_sugar_g='0',label_sodium_mg='10')
+            self.assertEqual(self.post('save',**args).status_code,400)
+            args['label_checked']='yes'
+            self.assertEqual(self.post('save',**{**args, 'label_fiber_g':''}).status_code,400)
+            self.assertEqual(self.post('save',**{**args, 'label_sugar_g':'NaN'}).status_code,400)
+            self.assertEqual(self.post('save',**{**args, 'label_fat_g':'-1'}).status_code,400)
+            self.assertEqual(self.post('save',**{**args, 'label_serving':'0 g'}).status_code,400)
+            self.assertEqual(len(finder.list_food_locations()),2)
+            saved=self.post('save',**args)
+            self.assertEqual(saved.status_code,200)
+            self.assertEqual(self.post('save',**args).status_code,409)
+            selected=saved.json['saved']
+            nutrients=library.get_active_nutrition(selected['food_id'])
+            self.assertEqual(nutrients['verification_source'],'user_package_label')
+            self.assertEqual(nutrients['sugar_g'],0)
+            self.assertEqual(library.get_barcode_food('036000291452')['food_id'],selected['food_id'])
+            self.assertEqual(ledger.list_food_entries(entry_date=DAY),[])
+            self.assertEqual(recipes.list_saved_recipes(),[])
+            self.assertEqual(self.synced,[])
+            data={'csrf':self.csrf,'action':self.token(self.page,'ui_action'),'editor_mode':'versioned',
+                  'name':'Cereal plate','meal_type':'lunch','yield_servings':'1','summary':'draft preserved','steps':'Mix and serve',
+                  'ingredient_id':[str(self.apple),str(selected['food_id'])],
+                  'ingredient_version':[str(library.get_active_nutrition(self.apple)['nutrition_version_id']),str(selected['nutrition_version_id'])],
+                  'amount':['100 g','30 g']}
+            final=self.client.post('/recipes/new',data=data)
+            self.assertEqual(final.status_code,200)
+            self.assertIn(b'draft preserved',final.data)
+
+    def test_real_barcode_provider_missing_calories_in_recipe_only(self):
+        product={"code":"036000291452","product":{"product_name":"Partial cereal","brands":"Example",
+                "serving_size":"30 g","nutriments":{"proteins_serving":3,"sugars_serving":0}}}
+        with patch.dict("os.environ", {"USDA_FDC_API_KEY":""}), patch("food.barcode_provider.requests.get") as provider:
+            provider.return_value.json.return_value=product
+            result=self.post('lookup',query='036000291452',barcode_format='gtin')
+            self.assertEqual(result.status_code,200)
+            candidate=result.json['candidates'][0]
+            review=self.post('select',candidate=candidate['candidate'],barcode=candidate['barcode'],action=candidate['action'])
+            self.assertEqual(review.status_code,200)
+            self.assertTrue(review.json['needs_label'])
+            self.assertIsNone(review.json['food']['calories'])
+            self.assertEqual(review.json['food']['protein_g'],3)
+            self.assertEqual(review.json['food']['sugar_g'],0)
+            self.assertEqual(len(finder.list_food_locations()),2)
+            from food import online_lookup
+            self.assertEqual(online_lookup.candidates('036000291452'),([],False))
+
     def test_lookup_requires_login_and_csrf(self):
         self.assertEqual(self.app.test_client().post('/recipes/ingredients/lookup',data={'query':'pear'}).status_code,302)
         with patch('food.online_lookup.candidates') as provider:

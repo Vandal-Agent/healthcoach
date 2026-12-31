@@ -92,6 +92,36 @@ class WebLibraryTests(TestCase):
         self.assertEqual(self.client.post(path,data=data).status_code,409)
         self.assertEqual(library.get_active_nutrition(food["food_id"])["calories"],220)
 
+    def test_add_food_can_select_any_meal_favorites_without_logging(self):
+        self.login();path="/library/food/add"
+        page=self.client.get(path)
+        for meal in ("breakfast","lunch","dinner","afternoon snack"):
+            self.assertIn(f'name="favorite_meals" value="{meal}"'.encode(),page.data)
+        self.assertNotRegex(page.data,rb'name="favorite_meals"[^>]*checked')
+        data=self.form(path)
+        data.update(name="New favorite",serving="1 bowl",calories="220",
+                    verification="label",favorite_meals=["breakfast","dinner","afternoon snack","dinner"])
+        self.assertEqual(self.client.post(path,data=data).status_code,303)
+        self.assertEqual(self.client.post(path,data=data).status_code,409)
+        food=library.find_food(canonical_name="New favorite",serving_description="1 bowl")
+        favorites=ledger.list_food_favorites()
+        self.assertEqual({(f["food_id"],f["meal_category"],f["quantity"]) for f in favorites},
+            {(food["food_id"],m,1) for m in ("breakfast","dinner","afternoon snack")})
+        self.assertEqual(len(favorites),3)
+        self.assertIn(b"New favorite",self.client.get("/add?meal=afternoon+snack").data)
+        self.assertNotIn(b"New favorite",self.client.get("/add?meal=lunch").data)
+        self.assertEqual(len(ledger.list_food_entries(entry_date=self.day)),1)
+        self.assertEqual(self.sync,[])
+
+    def test_invalid_meal_selection_does_not_save_food(self):
+        self.login();path="/library/food/add"
+        data=self.form(path)
+        data.update(name="Invalid favorite",serving="1 bowl",calories="220",
+                    verification="label",favorite_meals=["breakfast","unknown"])
+        self.assertEqual(self.client.post(path,data=data).status_code,400)
+        self.assertIsNone(library.find_food(canonical_name="Invalid favorite",serving_description="1 bowl"))
+        self.assertEqual(ledger.list_food_favorites(),[])
+
     def test_rename_and_versioned_nutrition_preserve_old_entry(self):
         self.login();path=self.food_path()
         rename=self.form(path,"rename")

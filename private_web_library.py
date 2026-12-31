@@ -6,6 +6,7 @@ from flask import abort, flash, redirect, render_template, request, url_for
 
 from food import database, finder, library, pantry
 from food.nutrition_provider import parse_serving_description
+from private_web_save_favorites import selected_meal_favorites, save_meal_favorites
 
 
 NUTRIENTS = (
@@ -206,6 +207,7 @@ def register_library_routes(app, *, issue, consume, mutation_lock, writable):
             amount, unit = serving_parts(serving)
             data = nutrients()
             source = verification()
+            selected_favorites = selected_meal_favorites()
             with mutation_lock:
                 consume(binding)
                 try:
@@ -216,6 +218,7 @@ def register_library_routes(app, *, issue, consume, mutation_lock, writable):
                     abort(409,"A matching food already exists or could not be saved. Nothing was overwritten.")
                 if not result.get("created"):
                     abort(409, "That food and serving already exist. Open the existing record to edit it.")
+                save_meal_favorites(result["food"]["food_id"], selected_favorites)
             flash("Food added to your library. Nothing was logged.", "success")
             return redirect(url_for("library_food_detail",food_id=result["food"]["food_id"]),code=303)
         return render_template("library_food_add.html",action=issue(binding),nutrients=NUTRIENTS)

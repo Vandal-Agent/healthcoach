@@ -82,6 +82,8 @@ def serving_gram_weight(
 
 def extract_open_food_facts_nutrition(
     product: dict[str, Any],
+    *,
+    preserve_known_serving_values: bool = False,
 ) -> dict[str, float | None]:
     nutriments = dict(product.get("nutriments") or {})
     serving_description = str(
@@ -145,12 +147,20 @@ def extract_open_food_facts_nutrition(
             3,
         )
 
+    if preserve_known_serving_values:
+        # Recipe label review can use measured per-serving fields even if
+        # calories were absent. Never replace a genuine zero with a guess.
+        return {key: value if value is not None else scaled_values[key]
+                for key, value in serving_values.items()}
     return scaled_values
 
 
 def lookup_open_food_facts_barcode_nutrition(
     barcode: str | int,
+    *,
+    allow_incomplete: bool = False,
 ) -> dict[str, Any]:
+    """Identify the exact barcode; only explicit label review may use partial data."""
     normalized = normalize_barcode(barcode)
 
     response = requests.get(
@@ -220,7 +230,7 @@ def lookup_open_food_facts_barcode_nutrition(
             missing_fields=["product_name"],
         )
 
-    if not serving_description:
+    if not serving_description and not allow_incomplete:
         return unsupported_result(
             notes=[
                 "Open Food Facts identified the product, but no "
@@ -231,10 +241,15 @@ def lookup_open_food_facts_barcode_nutrition(
         )
 
     nutrition = extract_open_food_facts_nutrition(
-        product
+        product,
+        preserve_known_serving_values=allow_incomplete,
     )
+    if not serving_description:
+        # Without a usable serving description, none of these values have
+        # a sufficiently clear basis for label review.
+        nutrition = {key: None for key in nutrition}
 
-    if nutrition["calories"] is None:
+    if nutrition["calories"] is None and not allow_incomplete:
         return unsupported_result(
             notes=[
                 "Open Food Facts identified the product, but no "
@@ -255,8 +270,8 @@ def lookup_open_food_facts_barcode_nutrition(
             ).strip() or None,
             "food_type": "food",
             "serving_description": serving_description,
-            "serving_amount": 1.0,
-            "serving_unit": "serving",
+            "serving_amount": 1.0 if serving_description else None,
+            "serving_unit": "serving" if serving_description else "",
         },
         "nutrition": nutrition,
         "verification": {

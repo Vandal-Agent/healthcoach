@@ -39,7 +39,7 @@
 {% if recipe %}<h2>{{ recipe.canonical_name }}</h2><p>Default meal: {{ recipe.meal_type.title() }}</p>{% else %}<label>Name <input name="name" maxlength="120" required></label><label>Default meal<select name="meal_type"><option value="lunch">Lunch</option><option value="dinner">Dinner</option></select></label>{% endif %}
 <label>Servings this recipe makes <input name="yield_servings" type="number" min="0.01" max="100" step="any" value="{{ recipe.yield_servings if recipe else 1 }}" required></label>
 <label>Summary (optional)<input name="summary" maxlength="1500" value="{{ recipe.summary if recipe else '' }}"></label></section>
-<h2>Ingredients <span id="recipe-count" class="muted"></span></h2><p class="muted">Add up to {{ max_ingredients }} ingredients with complete verified nutrition. If a food is missing nutrition, complete its Food Library record first.</p>
+<h2>Ingredients <span id="recipe-count" class="muted"></span></h2><p class="muted">Add up to {{ max_ingredients }} ingredients with complete verified nutrition. If an online result is missing nutrition, complete its package label here before adding it.</p>
 <div id="recipe-ingredients">{% for item in rows %}{{ ingredient_row(item) }}{% endfor %}</div>
 <template id="recipe-ingredient-template">{{ ingredient_row({"food_id": none,"amount":"","name":"","version_changed":false}) }}</template>
 <button id="recipe-add-ingredient" class="quiet" type="button">+ Add ingredient</button>

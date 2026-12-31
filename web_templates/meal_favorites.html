@@ -1,0 +1,9 @@
+{% macro meal_favorite_fields() %}
+<div role="group" aria-label="Optional meal favorites">
+  <h3>Add to my favorites (optional)</h3>
+  <p class="muted">Choose any combination. Each new favorite uses 1 serving. Existing favorites and their amounts stay unchanged.</p>
+  {% for meal, label in [('breakfast','Breakfast'),('lunch','Lunch'),('dinner','Dinner'),('afternoon snack','Snack')] %}
+  <label class="check"><input type="checkbox" name="favorite_meals" value="{{ meal }}"> {{ label }}</label>
+  {% endfor %}
+</div>
+{% endmacro %}

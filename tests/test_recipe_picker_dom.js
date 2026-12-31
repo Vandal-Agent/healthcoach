@@ -24,10 +24,18 @@ const lookupCalls=[];
 const cheese={food_id:2,nutrition_version_id:2,canonical_name:"Test cheese",serving_description:"100 g",calories:80,pantry_count:0};
 const pear={food_id:3,nutrition_version_id:3,canonical_name:"Pear",serving_description:"100 g",calories:60,pantry_count:0,
             verification_status:"verified",verification_source:"fdc.nal.usda.gov",protein_g:1,carbohydrates_g:12,fat_g:0,fiber_g:2,sugar_g:8,sodium_mg:1};
+const partial={...pear,food_id:4,nutrition_version_id:4,canonical_name:"Partial cereal",
+    verification_status:"unverified",verification_source:"Open Food Facts community database",
+    serving_description:"30 g",calories:110,protein_g:3,fiber_g:null,sugar_g:null};
+let partialMode=false,partialSaveAttempts=0;
 w.fetch=async (url,opts)=>{
-    const data=Object.fromEntries(opts.body.entries());lookupCalls.push({url,data});
+    const data=Object.fromEntries(opts.body.entries());lookupCalls.push({url,data,favorites:opts.body.getAll("favorite_meals")});
+    if(partialMode&&url.endsWith("/save")&&++partialSaveAttempts===1){
+        return {ok:false,status:400,headers:{get:()=>"text/html"},text:async()=>"<main><p>Check nutrition.</p></main>"};
+    }
+    const item=partialMode?partial:pear;
     const body=url.endsWith("/lookup")?(data.barcode_format?{saved:cheese}:{candidates:[{name:"Pear",brand:"",kind:"Foundation",candidate:"{}",barcode:"",action:"lookup-token"}]}):
-       url.endsWith("/select")?{food:pear,food_json:JSON.stringify(pear),barcode:"",action:"save-token"}:{saved:pear};
+       url.endsWith("/select")?{food:item,food_json:JSON.stringify(item),barcode:"",action:"save-token",needs_label:partialMode}:{saved:item};
     return {ok:true,headers:{get:()=>"application/json"},json:async()=>body};
 };
 for(const file of ["barcode_scan.js","recipe_editor.js"])w.eval(fs.readFileSync(path.join(root,"web_static",file),"utf8"));
@@ -53,16 +61,56 @@ const visibleRows=()=>[...d.querySelectorAll(".recipe-ingredient")].filter(x=>!x
     fill(get("recipe-food-search"),"pear");
     get("recipe-online").click();
     await tick();get("recipe-provider-results").querySelector("button").click();
-    await tick();get("recipe-provider-results").querySelector("button.primary").click();
+    await tick();
+    const newFoodFavorites=[...get("recipe-provider-results").querySelectorAll('[name="favorite_meals"]')];
+    assert.deepEqual(newFoodFavorites.map(el=>el.value),["breakfast","lunch","dinner","afternoon snack"]);
+    assert.ok(newFoodFavorites.every(el=>!el.checked));
+    get("recipe-provider-results").querySelector("button.primary").click();
     await tick();fill(visibleRows()[2].querySelector('[name="amount"]'),"25 g");
     assert.deepEqual(visibleRows().map(r=>r.querySelector('[name="amount"]').value),["100 g","50 g","25 g"]);
     assert.equal(d.querySelector('#recipe-form [name="name"]').value,"Recipe draft");
     assert.equal(d.querySelector('#recipe-form [name="steps"]').value,"Mix and serve");
     assert.equal(lookupCalls.length,4);
+    assert.deepEqual(lookupCalls.at(-1).favorites,[]);
     assert.ok(lookupCalls.every(x=>x.url.startsWith("/recipes/ingredients/")));
+    partialMode=true;
+    fill(get("recipe-food-search"),"partial cereal");
+    get("recipe-online").click();
+    await tick();get("recipe-provider-results").querySelector("button").click();
+    await tick();
+    const fields=get("recipe-provider-results");
+    assert.equal(fields.querySelector('[name="label_fiber_g"]').value,"");
+    assert.equal(fields.querySelector('[name="label_sugar_g"]').value,"");
+    assert.equal(fields.querySelector('[name="label_calories"]').value,"110");
+    assert.equal(fields.querySelector('[name="label_serving"]').value,"30 g");
+    const save=fields.querySelector("button.primary");
+    save.click();await tick();
+    assert.equal(partialSaveAttempts,0);
+    fill(fields.querySelector('[name="label_fiber_g"]'),"2");
+    fill(fields.querySelector('[name="label_sugar_g"]'),"0");
+    fields.querySelector('[type="checkbox"]').click();
+    fields.querySelector('[name="favorite_meals"][value="breakfast"]').click();
+    fields.querySelector('[name="favorite_meals"][value="afternoon snack"]').click();
+    save.click();await tick();
+    assert.equal(partialSaveAttempts,1);
+    assert.equal(save.disabled,false);
+    assert.equal(visibleRows().length,3);
+    assert.equal(fields.querySelector('[name="label_fiber_g"]').value,"2");
+    save.click();await tick();
+    assert.equal(partialSaveAttempts,2);
+    const posted=lookupCalls.at(-1).data;
+    assert.equal(posted.food,JSON.stringify(partial));
+    assert.equal(posted.label_checked,"yes");
+    assert.equal(posted.label_sugar_g,"0");
+    assert.deepEqual(lookupCalls.at(-1).favorites,["breakfast","afternoon snack"]);
+    assert.equal(visibleRows().length,4);
+    fill(visibleRows()[3].querySelector('[name="amount"]'),"30 g");
+    assert.deepEqual(visibleRows().map(r=>r.querySelector('[name="amount"]').value),["100 g","50 g","25 g","30 g"]);
+    assert.equal(d.querySelector('#recipe-form [name="name"]').value,"Recipe draft");
+    assert.equal(d.querySelector('#recipe-form [name="steps"]').value,"Mix and serve");
     get("recipe-form").dispatchEvent(new w.Event("submit",{bubbles:true,cancelable:true}));
     assert.equal(d.querySelector('[name="editor_mode"]').value,"versioned");
-    assert.deepEqual(visibleRows().map(r=>r.querySelector('[name="ingredient_version"]').value),["1","2","3"]);
+    assert.deepEqual(visibleRows().map(r=>r.querySelector('[name="ingredient_version"]').value),["1","2","3","4"]);
     console.log("Rendered recipe DOM: search, barcode, online review, amount and draft preservation passed.");
     w.close();
 })().catch(err=>{console.error(err);w.close();process.exitCode=1;});

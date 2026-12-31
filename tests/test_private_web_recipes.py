@@ -43,7 +43,7 @@ class WebRecipeTests(TestCase):
               "steps":"Mix then serve","ingredient_id":[str(self.apple),str(self.cheese)],"amount":["2 servings","100 g"]}
         data.update(overrides)
         return data
-    def confirm_recipe(self, review, path, data):
+    def confirm_recipe(self, review, path, data, **extra):
         # Submit the actual rendered review form's hidden fields, not merely
         # the initial editor form (which can have unused ingredient rows).
         body=review.data.decode()
@@ -56,7 +56,7 @@ class WebRecipeTests(TestCase):
             else:
                 fields[key]=value
         fields["steps"]=unescape(re.search(r'<textarea hidden name="steps">(.*?)</textarea>',form,re.S)[1])
-        return self.client.post(path,data=fields)
+        return self.client.post(path,data={**fields,**extra})
     def make_recipe(self):
         self.login()
         data=self.form("/recipes/new")
@@ -77,6 +77,36 @@ class WebRecipeTests(TestCase):
         self.assertEqual(self.synced,[])
         self.assertIn(b"Test plate", self.client.get("/recipes").data)
         self.assertIn(b"Test apple",self.client.get("/recipes/"+str(saved["saved_recipe_id"])).data)
+
+    def test_recipe_save_favorites_additive_preserving_custom_portions(self):
+        self.login()
+        data=self.form("/recipes/new")
+        review=self.client.post("/recipes/new",data=data)
+        for meal in ("breakfast","lunch","dinner","afternoon snack"):
+            self.assertIn(f'name="favorite_meals" value="{meal}"'.encode(),review.data)
+        self.assertNotRegex(review.data,rb'name="favorite_meals"[^>]*checked')
+        invalid=self.confirm_recipe(review,"/recipes/new/confirm",data,favorite_meals=["invalid"])
+        self.assertEqual(invalid.status_code,400)
+        self.assertEqual(recipes.list_saved_recipes(),[])
+        self.assertEqual(self.confirm_recipe(review,"/recipes/new/confirm",data,
+                            favorite_meals=["breakfast","lunch"]).status_code,303)
+        saved=recipes.list_saved_recipes()[0]
+        fid=saved["food_id"]
+        self.assertEqual({(f["food_id"],f["meal_category"],f["quantity"]) for f in ledger.list_food_favorites()},
+                         {(fid,"breakfast",1),(fid,"lunch",1)})
+        # Legacy snack and a custom-portion existing dinner must remain unchanged.
+        ledger.save_food_favorite(food_id=fid,quantity=2,meal_category="school snack")
+        ledger.save_food_favorite(food_id=fid,quantity=3,meal_category="dinner")
+        path=f"/recipes/{saved['saved_recipe_id']}/edit"
+        review=self.client.post(path,data=self.form(path,yield_servings="4"))
+        self.assertEqual(self.confirm_recipe(review,path+"/confirm",data,
+                           favorite_meals=["dinner","afternoon snack"]).status_code,303)
+        favorites=ledger.list_food_favorites()
+        self.assertEqual(len(favorites),4)
+        self.assertEqual({(f["meal_category"],f["quantity"]) for f in favorites},
+                         {("breakfast",1),("lunch",1),("school snack",2),("dinner",3)})
+        self.assertEqual(ledger.list_food_entries(entry_date=DAY),[])
+        self.assertEqual(self.synced,[])
 
     def test_change_recipe_preserves_original_logged_nutrition(self):
         saved=self.make_recipe();rid=saved["saved_recipe_id"]

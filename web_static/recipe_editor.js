@@ -23,7 +23,7 @@
         status=byId("recipe-picker-status"), scanner=byId("recipe-scanner"), showScan=byId("recipe-show-scan"),
         online=byId("recipe-online"), count=byId("recipe-count");
     let foods=new Map(JSON.parse(byId("recipe-food-data").textContent).map(f=>[String(f.food_id),f]));
-    let target=null, busy=false;
+    let target=null, busy=false, lastCallStatus=null;
     const list=()=>[...rows.querySelectorAll(".recipe-ingredient")];
     const select=row=>row.querySelector('select[name="ingredient_id"]');
     const amount=row=>row.querySelector('input[name="amount"]');
@@ -91,11 +91,16 @@
     }
     async function call(url,data){
         if(busy)return null;
-        busy=true;online.disabled=true;
+        busy=true;online.disabled=true;lastCallStatus=null;
         status.textContent="Looking up ingredient…";
         try{
-            const body=new URLSearchParams({csrf:form.querySelector('[name="csrf"]').value,...data});
+            const body=new URLSearchParams({csrf:form.querySelector('[name="csrf"]').value});
+            for(const [key,value] of Object.entries(data)){
+                if(Array.isArray(value)){for(const item of value)body.append(key,item);}
+                else body.append(key,value);
+            }
             const r=await fetch(url,{method:"POST",body,credentials:"same-origin"});
+            lastCallStatus=r.status;
             if(!r.ok||!r.headers.get("content-type")?.includes("application/json")){
                 const html=await r.text();
                 const doc=new DOMParser().parseFromString(html,"text/html");
@@ -122,23 +127,70 @@
         const f=r.food;
         provider.append(node("h3",f.canonical_name+" — review nutrition"),node("p",[f.brand,f.serving_description,f.verification_source].filter(Boolean).join(" · ")));
         const labels={calories:"Calories (kcal)",protein_g:"Protein (g)",carbohydrates_g:"Carbohydrates (g)",fat_g:"Fat (g)",fiber_g:"Fiber (g)",sugar_g:"Sugar (g)",sodium_mg:"Sodium (mg)"};
-        const dl=node("dl","","recipe-nutrient-list");
-        for(const [key,label] of Object.entries(labels)){dl.append(node("dt",label),node("dd",String(f[key])));}
-        provider.append(dl);
+        const needsLabel=r.needs_label===true;
         const community=f.verification_status!=="verified";
+        const labelFields={};
+        if(needsLabel){
+            provider.append(node("p","Some nutrition information is missing. Check the actual package and complete all values for one serving. Leave nothing blank; enter 0 only when the label says zero."));
+            const labelField=(key,labelText,value,type)=>{
+                const label=node("label",labelText);
+                const input=document.createElement("input");
+                input.name="label_"+key;input.type=type;input.required=true;
+                input.value=value==null?"":String(value);
+                if(type==="number"){input.min="0";input.max="1000000";input.step="any";input.inputMode="decimal";}
+                else{input.maxLength=200;input.placeholder="e.g. 30 g or 1 bag (30 g)";}
+                label.append(input);provider.append(label);labelFields[key]=input;
+            };
+            labelField("serving","Serving size from package",f.serving_description,"text");
+            for(const [key,label] of Object.entries(labels))labelField(key,label,f[key],"number");
+            provider.append(node("p","If the serving size changes, recheck every nutrition value for that serving.","muted"));
+        }else{
+            const dl=node("dl","","recipe-nutrient-list");
+            for(const [key,label] of Object.entries(labels)){dl.append(node("dt",label),node("dd",String(f[key])));}
+            provider.append(dl);
+        }
         let checkbox=null;
-        if(community){
+        if(community||needsLabel){
             const label=node("label","");checkbox=document.createElement("input");checkbox.type="checkbox";
             label.append(checkbox,document.createTextNode(" I checked the serving size and every value against the package label."));
             provider.append(label);
+            for(const input of Object.values(labelFields))input.addEventListener("input",()=>{checkbox.checked=false;});
         }
+        const favorites=node("div","","recipe-favorite-options");
+        favorites.setAttribute("role","group");favorites.setAttribute("aria-label","Optional meal favorites");
+        favorites.append(node("h3","Add to my favorites (optional)"),node("p","Choose any combination. New favorites use 1 serving; existing amounts stay unchanged.","muted"));
+        const grid=node("div","","recipe-favorite-grid");
+        const favoriteFields=[];
+        for(const [value,title] of [["breakfast","Breakfast"],["lunch","Lunch"],["dinner","Dinner"],["afternoon snack","Snack"]]){
+            const label=node("label","");const input=document.createElement("input");
+            input.type="checkbox";input.name="favorite_meals";input.value=value;
+            label.append(input,document.createTextNode(" "+title));grid.append(label);favoriteFields.push(input);
+        }
+        favorites.append(grid);provider.append(favorites);
         const save=button("Save food and add to recipe",async ()=>{
-            if(community&&!checkbox.checked){status.textContent="Check the package label first.";return;}
+            if((community||needsLabel)&&!checkbox.checked){status.textContent="Check the package label first.";return;}
+            const edits={};
+            if(needsLabel){
+                for(const [key,input] of Object.entries(labelFields)){
+                    const value=input.value.trim();
+                    if(!value||!input.checkValidity()||(key!=="serving"&&(!Number.isFinite(Number(value))||Number(value)<0))){
+                        status.textContent="Complete every package-label field. Enter zero only when the label says zero.";
+                        input.focus();return;
+                    }
+                    edits[input.name]=value;
+                }
+            }
             if(!target&&!free()&&list().length>=30){status.textContent="Remove an ingredient first.";return;}
             save.disabled=true;
-            const saved=await call(picker.dataset.save,{food:r.food_json,barcode:r.barcode,action:r.action,confirmed:"yes",label_checked:community?"yes":""});
-            if(saved?.saved)choose(saved.saved);
-            else provider.append(node("p","If the result expired, search again. The recipe draft is still here.","muted"));
+            const saved=await call(picker.dataset.save,{food:r.food_json,barcode:r.barcode,action:r.action,confirmed:"yes",label_checked:(community||needsLabel)?"yes":"",favorite_meals:favoriteFields.filter(x=>x.checked).map(x=>x.value),...edits});
+            if(saved?.saved){
+                if(choose(saved.saved)&&favoriteFields.some(x=>x.checked))status.textContent+=" Selected meal favorites saved.";
+            }
+            else if(needsLabel&&(lastCallStatus===400||lastCallStatus==null)){
+                // The endpoint validates a label draft before consuming
+                // its action token. Keep the edited values on screen.
+                save.disabled=false;
+            }else provider.append(node("p","If the result expired, search again. The recipe draft is still here.","muted"));
         },"primary");
         provider.append(save,button("Cancel lookup",()=>{provider.replaceChildren();status.textContent="Lookup canceled. Recipe unchanged.";}));
         status.textContent="Review the serving and nutrition before saving. Nothing will be logged.";

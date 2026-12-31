@@ -7,6 +7,7 @@ from math import isfinite
 from flask import abort, flash, redirect, render_template, request, url_for
 
 from food import finder, ledger, library, recipes, recipe_import
+from private_web_save_favorites import selected_meal_favorites, save_meal_favorites
 
 NUTRIENTS = (
     ("Calories", "calories", "kcal"), ("Protein", "protein_g", "g"),
@@ -295,6 +296,7 @@ def register_recipe_routes(app, *, writable, today, selected_day, meal_value, is
 
     def confirm_editor(recipe_id=None):
         check_writable()
+        selected_favorites = selected_meal_favorites()
         with mutation_lock:
             recipe,linked=editable(recipe_id)
             choices=ingredient_choices()
@@ -315,6 +317,7 @@ def register_recipe_routes(app, *, writable, today, selected_day, meal_value, is
             except (ValueError,RuntimeError):
                 abort(503,"Could not confirm the recipe was saved. Check your recipe list before trying again.")
             rid=result["recipe"]["saved_recipe_id"]
+            save_meal_favorites(result["recipe"]["food_id"], selected_favorites)
         flash("Recipe saved. Food log unchanged.","success")
         return redirect(url_for("recipe_detail",recipe_id=rid),code=303)
 

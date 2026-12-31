@@ -1,4 +1,4 @@
-{% extends "base.html" %}
+{% extends "base.html" %}{% from "meal_favorites.html" import meal_favorite_fields %}
 {% from "library_forms.html" import hidden, nutrition_fields %}
 {% block content %}
 <a class="back" href="{{ url_for('library_view') }}">← Food Library</a>
@@ -8,6 +8,7 @@
   <label for="name">Food name</label><input name="name" id="name" minlength="2" maxlength="120" required placeholder="Name">
   <label for="brand">Brand (optional)</label><input name="brand" id="brand" maxlength="120">
   {{ nutrition_fields(nutrients) }}
+  {{ meal_favorite_fields() }}
   <button class="primary">Save food</button>
 </form>
 {% endblock %}

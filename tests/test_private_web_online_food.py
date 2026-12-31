@@ -62,6 +62,21 @@ class OnlineTests(TestCase):
         self.assertEqual((r["canonical_name"],r["calories"],r["protein_g"],r["meal_category"]),("Pear, raw",28.5,0,"lunch"))
         self.assertIsNone(r["fiber_g"])
         self.assertEqual(self.synced,[PAST])
+    def test_online_food_save_adds_selected_favorites_without_extra_diary_entries(self):
+        self.login()
+        selected=self.select()
+        review=self.submit("/online-food/review",selected,key=self.token(selected,"key"),quantity=".5")
+        self.assertIn(b'name="favorite_meals" value="dinner"',review.data)
+        data={"key":self.token(review,"key"),"confirmed":"yes",
+              "favorite_meals":["dinner","afternoon snack"]}
+        self.assertEqual(self.submit("/online-food/confirm",review,**data).status_code,303)
+        self.assertEqual(self.submit("/online-food/confirm",review,**data).status_code,409)
+        rows=ledger.list_food_entries(entry_date=PAST)
+        self.assertEqual(len(rows),1)
+        self.assertEqual({(f["food_id"],f["meal_category"],f["quantity"]) for f in ledger.list_food_favorites()},
+                         {(rows[0]["food_id"],"dinner",1),(rows[0]["food_id"],"afternoon snack",1)})
+        self.assertEqual(self.synced,[PAST])
+
     def test_no_search_on_get_or_bad_csrf(self):
         self.login()
         page=self.client.get("/online-food")
