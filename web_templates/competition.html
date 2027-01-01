@@ -24,11 +24,11 @@
 {% if review and start!=review %}<p><a class="button" href="{{ url_for('competition',week=review) }}">Review last week before it closes tonight</a></p>{% endif %}
 {% for row in days if row.day==current and row.own %}
 <section class="card competition-today" id="day-{{ row.day }}"><p class="eyebrow">TODAY · {{ own_name }}</p><h2>Daily check-ins</h2><p><a class="button" href="{{ url_for('daily_inputs') }}">Daily Inputs</a></p><h3>My personal goals</h3>{% if own.goals %}{{ goals_for_day(row) }}{% else %}<a class="button" href="#settings">Set up my goals</a>{% endif %}
-<h3>Check off your workout</h3>
+<h3>Today's workout</h3>
 <div class="game-score"><strong>{{ score(row.own) }}<small> / 100</small></strong><span>Daily points so far</span></div>
 <p class="muted">Choose any one qualifying session for 50 points, even on a gentle recovery day. Record each real session only once. Extra sessions appear in your tally, not your score.</p>
-{{ workouts(row) }}
-<p><small>Home cardio: 45-minute session, use your judgment. Tower strength checks automatically when you complete the workout page.</small></p>
+<p>{% for key in row.own.activities %}{{ '☑' }} {{ activities[key] }}{% if not loop.last %} · {% endif %}{% else %}No workout recorded today.{% endfor %}</p>
+<a class="button" href="{{ url_for('exercise_home') }}">Record workout</a>
 <details class="workout-box" id="stretching"{% if request.args.get("section")=="stretching" %} open{% endif %}><summary>Today's stretching · {{ stretch.title }} · {{ stretch.duration }}</summary><p>Stay within comfortable range; use a chair or wall for support. Warm up with 2 minutes of easy walking. Then do this five-minute circuit twice or three times, resting as needed. Use about 45 seconds per move and 15 seconds to change positions. Finish with 3 minutes of relaxed breathing. Never push into pain.</p><ul>{% for move in stretch.moves %}<li>{{ move }} · ease into the movement, holding gently for up to 20 seconds per side or moving slowly</li>{% endfor %}</ul><p>Allow rest and transitions; stop if you feel pain or dizziness.</p></details>
 <h3>Everyday health · automatic</h3><div class="competition-health">{% for label in ['Meals','Protein','Steps','Sleep'] %}<span>{{ label }} <b>{{ n(row.own.parts[loop.index0]) }} / 12.5</b></span>{% endfor %}</div>
 <p class="muted">Breakfast, lunch and dinner count; snacks do not.</p></section>

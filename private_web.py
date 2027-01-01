@@ -252,6 +252,8 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
 
     @app.get("/inputs")
     def daily_inputs():
+        if request.args.get("section") == "workout":
+            return redirect(url_for("exercise_home")+"#workout")
         return home()
 
     @app.get("/find")
@@ -333,7 +335,7 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
                         input_goals.append({**goal,"checked":checked,"key":key})
                         if request.endpoint=="daily_inputs" and sync is not None and goal["source"]=="manual":
                             input_actions[key]=issue(("competition-check",str(day),key,checked))
-                    if request.endpoint=="daily_inputs" and sync is not None:
+                    if request.endpoint=="exercise_home" and day==today() and sync is not None:
                         for key in ACTIVITIES:
                             if key!="home_strength":
                                 input_actions[key]=issue(("competition-check",str(day),key,key in activity))
@@ -357,6 +359,7 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
         return render_template(template, game=game, competition_card=competition_card, day=day, current=today(), previous=today()-timedelta(days=1),
             input_goals=input_goals, input_actions=input_actions, goals_available=goals_available,
             input_activities=ACTIVITIES if together_config is not None else {}, actions=actions,
+            exercise_review_week=week_start(day) if together_config is not None and day>=START else None,
             sleep_text=display_sleep(readings), metrics_available=metrics_available,
             activity=activity,
             calories=calories, protein=protein, groups=groups, readings=readings, steps=steps, weight=weight,

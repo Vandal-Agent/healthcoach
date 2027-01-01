@@ -11,16 +11,7 @@
 {% elif input_goals %}{% for goal in input_goals %}{% if goal.source=='manual' %}{{ check(goal.key,goal.name,goal.checked) }}{% else %}<p>{{ '☑' if goal.checked else '☐' }} {{ goal.name }} <small>Automatic</small></p>{% endif %}{% endfor %}
 {% else %}<a class="button" href="{{ url_for('competition',section='settings') }}#settings">Set up my personal goals</a>{% endif %}
 </section>
-<details class="card" id="workout"{% if request.args.get('section')=='workout' %} open{% endif %}><summary class="input-summary"><span><b>Workout</b><small>{{ 'Recorded today' if activity or (not together_enabled and game and game.checkoff) else 'Not recorded' }}</small></span><span class="button">Record workout</span></summary>
-{% if together_enabled and goals_available %}
-<p class="muted">Any one qualifying workout earns full daily exercise points. Extra sessions appear in your tally.</p>
-<div class="competition-workouts">{% for prefix in ['home_','kroc_'] %}<div><b>{{ 'Home' if prefix=='home_' else 'Kroc' }}</b>{% for key,label in input_activities.items() if key.startswith(prefix) %}
-{% if key=='home_strength' %}<a class="button {{ 'competition-checked' if key in activity else '' }}" href="{{ url_for('strength_training',day=day) }}">{{ '☑' if key in activity else '☐' }} Strength</a>
-{% else %}{{ check(key,label.removeprefix('Home ').removeprefix('Kroc ')|capitalize,key in activity) }}{% endif %}{% endfor %}</div>{% endfor %}</div>
-<p><small>Home cardio: a 45-minute session. Home strength requires finishing your Tower workout.</small></p>
-<div class="tool-links"><a class="button" href="{{ url_for('strength_training',day=day) }}">Tower 200</a><a class="button" href="{{ url_for('competition',section='stretching') }}#stretching">Stretching routine</a></div>
-{% else %}<a class="button" href="{{ url_for('exercise_home') }}">Open exercise tools</a>{% endif %}
-</details>
+<section class="card" id="workout"><div class="input-summary"><span><b>Workout</b><small>{{ 'Recorded today' if activity or (not competition_card and game and (game.checkoff or (game.strength and game.strength.completed))) else 'Not recorded today' }}</small></span><a class="button" href="{{ url_for('exercise_home') }}">Record workout</a></div></section>
 {% if health_writable and actions %}{% set return_to_inputs = true %}{% include "health_entry_forms.html" %}
 {% elif health_writable %}<p class="notice">Health Tracker unavailable. You can still record your goals and workouts.</p>
 {% else %}<section class="card"><h2>Sleep and weight</h2><p>Manual entry isn't enabled for this account.</p></section>{% endif %}

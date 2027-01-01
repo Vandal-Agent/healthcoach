@@ -4,7 +4,7 @@
 <div class="game-score"><strong>{{ 'Pending' if competition_card.total is none else fmt(competition_card.total) }}<small> / 100</small></strong><span class="muted">{{ "Today's" if day==current else "Recorded" }} health and exercise</span></div>
 <progress value="{{ competition_card.total or 0 }}" max="100"></progress>
 <div class="workout-box"><h3>Today's workout options</h3><a class="button" href="{{ url_for('strength_training',day=day) }}">Tower 200 strength</a>
-<p><a class="button" href="{{ url_for('competition') }}#stretching">Stretching workout of the day</a></p><p class="muted">{{ competition_card.stretch.title }} · 15–20 min</p><p><a class="quiet" href="{{ url_for('competition') }}">Check off cardio, strength or flexibility</a> · <a class="quiet" href="{{ url_for('leaderboard') }}">Personal records</a></p></div>
+<p><a class="button" href="{{ url_for('competition') }}#stretching">Stretching workout of the day</a></p><p class="muted">{{ competition_card.stretch.title }} · 15–20 min</p><p><a class="quiet" href="{{ url_for('exercise_home') }}">Check off cardio, strength or flexibility</a> · <a class="quiet" href="{{ url_for('leaderboard') }}">Personal records</a></p></div>
 </section>
 {% else %}
 <section class="card game-card" id="daily-game">

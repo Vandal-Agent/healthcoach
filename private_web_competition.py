@@ -72,7 +72,7 @@ def register_competition_routes(app, *, config, today, reader, issue, consume, m
                  "goal_actions":{},"editable":writable and editable_day(day,current)}
             if own_day and row["editable"]:
                 for key in ACTIVITIES:
-                    if key!="home_strength":
+                    if key!="home_strength" and day!=current:
                         row["actions"][key]=token(day,key,key in own_day["activities"])
                 for g in own["goals"]:
                     if g["source"]=="manual":
@@ -122,8 +122,12 @@ def register_competition_routes(app, *, config, today, reader, issue, consume, m
             if today()!=current: abort(409,"The date changed. Reload.")
             try: set_checkoff(day,current,key,checked=="yes")
             except ValueError as e: abort(400,str(e))
-        if request.form.get("return_to")=="inputs" and day==current:
-            return redirect(url_for("daily_inputs")+("#personal-goals" if key.startswith("goal:") else "?section=workout#workout"),code=303)
+        if day==current:
+            destination=request.form.get("return_to")
+            if destination=="inputs" and key.startswith("goal:"):
+                return redirect(url_for("daily_inputs")+"#personal-goals",code=303)
+            if destination in ("inputs","exercise") and key in ACTIVITIES:
+                return redirect(url_for("exercise_home")+"#workout",code=303)
         return redirect(url_for("competition",week=week_start(day))+"#day-"+str(day),code=303)
 
     @app.post("/competition/settings")

@@ -14,7 +14,7 @@ def tool_groups(query, *, writable, health, competition, photo, composition, goa
     add("Daily Inputs","Today's checklist","daily_inputs","daily personal habits checkboxes check off")
     for goal in goals:
         add("Daily Inputs",goal,"daily_inputs","personal goal habit checkbox", "#personal-goals")
-    add("Daily Inputs","Record workout","daily_inputs","exercise cardio strength kroc flexibility","#workout",section="workout")
+    add("Exercise","Record workout","exercise_home","daily inputs check off cardio strength kroc flexibility","#workout")
     add("Daily Inputs","Record sleep","daily_inputs","hours minutes rest manual","#sleep-entry",enabled=health)
     add("Daily Inputs","Record weight","daily_inputs","weigh in scale pounds manual","#weight-entry",enabled=health)
     add("Food","Log food","log_food","meal breakfast lunch dinner snack diary",enabled=writable)

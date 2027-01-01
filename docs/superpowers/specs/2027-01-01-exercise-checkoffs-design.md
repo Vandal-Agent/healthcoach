@@ -1,0 +1,5 @@
+# Exercise checkoffs navigation
+
+Tracy approved the mockup showing Daily Inputs as personal goals, compact Record Workout status/link, sleep and weight. Home > Exercise and Daily Inputs > Record Workout must land on the same Exercise page.
+
+Show Home and Kroc Center cardio, strength and flexibility choices at the top of Exercise. Home strength still links to (and reflects completion of) Tower 200. The other five use the existing authenticated, single-use competition form. Show current status, existing workout guidance, Tower 200 and stretching links, weekly tally and personal records. Keep the legacy game for accounts without Competition. Keep historical Competition corrections and scoring intact; today's Competition shows the actual recorded workouts and links to the canonical recording screen rather than duplicating the controls. Old Inputs workout links redirect to Exercise; Find and diary links point to the canonical screen. No new data, settings, services or scoring logic. Use an isolated test branch and await commit/deploy approval.

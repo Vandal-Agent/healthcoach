@@ -1,4 +1,5 @@
 from unittest import TestCase
+from datetime import timedelta
 from unittest.mock import patch, Mock
 from threading import RLock
 from werkzeug.security import generate_password_hash
@@ -82,6 +83,94 @@ class NavigationTests(TestCase):
         self.assertTrue(result.location.endswith("/inputs#weight-entry"))
         self.record.assert_called_once_with(NOW,"weight",219.5)
         self.assertEqual(self.client.post("/health/weight",base_url=BASE,data={**fields,"value":"219.5"}).status_code,409)
+
+
+    def workout_forms(self, page):
+        forms=re.findall(rb'<form[^>]*action="/competition/check"[^>]*>.*?</form>',page.data,re.S)
+        return [{k.decode():v.decode() for k,v in re.findall(rb'name="(csrf|action|day|key|checked|return_to)" value="([^"]+)"',form)} for form in forms]
+
+    def test_home_and_inputs_link_to_one_workout_screen(self):
+        home=self.client.get("/",base_url=BASE)
+        inputs=self.client.get("/inputs",base_url=BASE)
+        self.assertIn(b'data-home-section="exercise" href="/exercise"',home.data)
+        self.assertRegex(inputs.data,rb'href="/exercise"[^>]*>Record workout')
+        self.assertEqual([f["key"] for f in self.workout_forms(inputs)],["goal:iv"])
+        legacy=self.client.get("/inputs?section=workout",base_url=BASE)
+        self.assertEqual(legacy.status_code,302)
+        self.assertTrue(legacy.location.endswith("/exercise#workout"))
+        find=self.client.get("/find?q=record+workout",base_url=BASE)
+        self.assertIn(b'href="/exercise#workout"',find.data)
+        self.assertNotIn(b'/inputs?section=workout',find.data)
+
+    def test_current_workouts_use_existing_account_checkoffs(self):
+        with patch("private_web_competition.fetch_peer") as peer:
+            page=self.client.get("/exercise",base_url=BASE)
+            self.assertEqual(page.status_code,200)
+            self.assertLess(page.data.index(b"Record today's workout"),page.data.index(b"Workout plans"))
+            forms=self.workout_forms(page)
+            self.assertEqual({f["key"] for f in forms},{"home_cardio","home_flexibility","kroc_cardio","kroc_strength","kroc_flexibility"})
+            self.assertIn(b'/strength?day=',page.data)
+            self.assertNotIn(b'value="home_strength"',page.data)
+            self.assertTrue(all(f["return_to"]=="exercise" for f in forms))
+            form=next(f for f in forms if f["key"]=="home_cardio")
+            self.assertEqual(self.client.post("/competition/check",base_url=BASE,data={**form,"csrf":"bad"}).status_code,400)
+            self.assertEqual(self.client.post("/competition/check",base_url=BASE,data={**form,"key":"home_strength"}).status_code,409)
+            # A failed action binding may consume the token, so reload before the valid save.
+            page=self.client.get("/exercise",base_url=BASE)
+            form=next(f for f in self.workout_forms(page) if f["key"]=="home_cardio")
+            saved=self.client.post("/competition/check",base_url=BASE,data=form)
+            self.assertEqual(saved.status_code,303)
+            self.assertTrue(saved.location.endswith("/exercise#workout"))
+            self.assertIn("home_cardio",get_checkoffs(NOW,NOW)[NOW])
+            self.assertEqual(self.client.post("/competition/check",base_url=BASE,data=form).status_code,409)
+            inputs=self.client.get("/inputs",base_url=BASE)
+            self.assertIn(b"Recorded today",inputs.data)
+            exercise=self.client.get("/exercise",base_url=BASE)
+            self.assertEqual(next(f for f in self.workout_forms(exercise) if f["key"]=="home_cardio")["checked"],"no")
+            first=self.client.get("/",base_url=BASE)
+            self.assertIn(b"Workout recorded today",first.data)
+            extra=next(f for f in self.workout_forms(exercise) if f["key"]=="kroc_flexibility")
+            self.assertEqual(self.client.post("/competition/check",base_url=BASE,data=extra).status_code,303)
+            self.assertEqual(get_checkoffs(NOW,NOW)[NOW],{"home_cardio","kroc_flexibility"})
+            score=rb'Today [^<]+ / 100'
+            self.assertEqual(re.search(score,first.data)[0],re.search(score,self.client.get("/",base_url=BASE).data)[0])
+            peer.assert_not_called()
+
+    def test_competition_today_links_to_exercise_and_past_correction_stays(self):
+        page=self.client.get("/competition",base_url=BASE)
+        self.assertIn(b'href="/exercise"',page.data)
+        forms=self.workout_forms(page)
+        self.assertFalse(any(f["day"]==str(NOW) and not f["key"].startswith("goal:") for f in forms))
+        past=NOW-timedelta(days=1)
+        form=next(f for f in forms if f["day"]==str(past) and f["key"]=="kroc_cardio")
+        result=self.client.post("/competition/check",base_url=BASE,data=form)
+        self.assertEqual(result.status_code,303)
+        self.assertTrue(result.location.endswith("#day-"+str(past)))
+        self.assertIn("kroc_cardio",get_checkoffs(past,past)[past])
+        prior=self.client.get("/exercise?day="+str(past),base_url=BASE)
+        self.assertEqual(prior.status_code,200)
+        self.assertEqual(self.workout_forms(prior),[])
+
+
+    def test_tower_completion_on_exercise_and_read_only_access(self):
+        page=self.client.get("/strength?day="+str(NOW),base_url=BASE)
+        form=re.search(rb'<form[^>]*action="/strength"[^>]*>.*?</form>',page.data,re.S)[0]
+        fields={k.decode():v.decode() for k,v in re.findall(rb'name="(csrf|action|day)" value="([^"]+)"',form)}
+        result=self.client.post("/strength",base_url=BASE,data={**fields,"kind":"finish","resistance-chest-press":"Gray","rep-chest-press-1":"10"})
+        self.assertEqual(result.status_code,303)
+        exercise=self.client.get("/exercise",base_url=BASE)
+        self.assertIn("☑ Strength ›".encode(),exercise.data)
+        self.assertIn(b"Recorded today",self.client.get("/inputs",base_url=BASE).data)
+        self.assertNotIn("home_strength",get_checkoffs(NOW,NOW).get(NOW,set()))
+        read_only=create_app(secret="y"*64,password_hash=generate_password_hash("other"),today=lambda:NOW,metrics=lambda d:{},secure=False,together_config=self.config)
+        c=read_only.test_client()
+        csrf=re.search(rb'name="csrf" value="([^"]+)"',c.get("/login").data)[1].decode()
+        c.post("/login",data={"csrf":csrf,"password":"other"})
+        readonly_page=c.get("/exercise")
+        self.assertEqual(readonly_page.status_code,200)
+        self.assertEqual(self.workout_forms(readonly_page),[])
+        csrf=re.search(rb'name="csrf" value="([^"]+)"',readonly_page.data)[1].decode()
+        self.assertEqual(c.post("/competition/check",data={"csrf":csrf}).status_code,403)
 
     def test_find_browse_and_read_only_capabilities(self):
         browse=self.client.get("/find",base_url=BASE)

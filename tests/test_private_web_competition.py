@@ -74,7 +74,7 @@ class CompetitionTests(TestCase):
         self.assertLess(page.data.index(b'id="sharing"'),page.data.index(b'id="settings"'))
 
     def test_own_checkoffs_with_csrf(self):
-        f=self.get_form("/competition","/competition/check")
+        f=self.get_form("/exercise","/competition/check")
         self.assertEqual(self.client.post("/competition/check",base_url=BASE,data={**f,"csrf":"wrong"}).status_code,400)
         self.assertEqual(self.client.post("/competition/check",base_url=BASE,data=f).status_code,303)
         self.assertTrue(get_checkoffs(NOW,NOW).get(NOW))
@@ -154,7 +154,7 @@ class CompetitionTests(TestCase):
             self.assertEqual(exercise.status_code,200)
             self.assertIn(b'/competition?section=stretching#stretching',exercise.data)
             self.assertIn(b'/competition#workout-tally',exercise.data)
-            self.assertIn(b'/inputs?section=workout#workout',exercise.data)
+            self.assertIn(b'id="workout"',exercise.data)
             settings=self.client.get("/settings",base_url=BASE)
             self.assertIn(b'/competition?section=settings#settings',settings.data)
             self.assertIn(b'/competition?section=sharing#sharing',settings.data)
