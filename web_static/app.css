@@ -181,3 +181,6 @@ textarea{width:100%;min-height:80px;padding:10px;border:1px solid #b7c9bf;border
 .scoreboard-days>summary span,.scoreboard-details>summary span{font-weight:500;color:#526c61;font-size:.78rem;text-align:right}
 .scoreboard-days>summary::after,.scoreboard-details>summary::after{content:"+";margin-left:auto;font-size:1.2rem;line-height:1}
 .scoreboard-days[open]>summary::after,.scoreboard-details[open]>summary::after{content:"−"}
+
+/* Compact, neutral energy balance; no score or reward emphasis. */
+#calorie-balance h3{margin:0 0 10px}#calorie-balance .calorie-balance-result{margin:12px 0 8px;padding:10px 12px;background:#f4f7f3;border-radius:10px}#calorie-balance .calorie-balance-result strong{font-size:23px;display:block}#calorie-balance .calorie-previous{border-top:1px solid #dce7df;margin-top:12px;padding-top:8px}#calorie-balance summary{padding:8px 0;cursor:pointer;font-weight:650;min-height:44px}#calorie-balance .calorie-previous[open] summary{margin-bottom:8px}

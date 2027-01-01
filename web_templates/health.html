@@ -1,8 +1,29 @@
 {% extends "base.html" %}{% block content %}
 <a class="back" href="{{ url_for('home') }}">‹ Home</a>
 <p class="eyebrow">HEALTH READINGS</p><h1>Health</h1><p>{{ day.strftime('%A, %B %d') }}</p>
+{% macro calorie_values(balance) %}
+<div class="metrics">
+  <div><small>Calories eaten (logged)</small><b>{% if balance.eaten is not none %}{{ fmt(balance.eaten) }} kcal{% elif not balance.food_available %}Food log unavailable{% elif not balance.logged %}No food logged{% else %}Not recorded{% endif %}</b>{% if balance.partial %}<small>Known values only; nutrition incomplete.</small>{% endif %}</div>
+  <div><small>Total calories burned</small><b>{{ fmt(balance.burn) }}{% if balance.burn is not none %} kcal{% endif %}</b></div>
+</div>
+<p class="calorie-balance-result">{% if balance.balance is none %}<b>Balance unavailable</b>{% else %}<small>{% if balance.balance > 0 %}Estimated deficit{% elif balance.balance < 0 %}Estimated surplus{% else %}Estimated balance{% endif %}</small><strong>{{ fmt(balance.balance|abs) }} kcal</strong>{% endif %}</p>
+{% endmacro %}
+<section class="card" id="calorie-balance"><h2>Calorie balance</h2>
+<section id="calorie-balance-today">
+  <h3>Today</h3>
+  {{ calorie_values(today_balance) }}
+  <p class="muted">Provisional: based on food logged so far and the latest recorded total burn.</p>
+  <p class="muted">{{ sync_text or 'Apple Health sync timestamp unavailable.' }}</p>
+</section>
+<details class="calorie-previous" id="calorie-balance-yesterday">
+  <summary>Yesterday · {{ previous.strftime('%b %d') }}</summary>
+  {{ calorie_values(previous_balance) }}
+  <p class="muted">{% if previous_burn_received %}Previous-day total burn received.{% else %}Previous-day total burn not confirmed; recorded values may be incomplete.{% endif %} Based on logged food, which may not include everything eaten.</p>
+  {% if previous_sync_text %}<p class="muted">{{ previous_sync_text }}</p>{% endif %}
+</details>
+</section>
 <section class="card"><h2>Today's Apple Health readings</h2><div class="metrics">
-{% for key,label,unit in [('steps','Steps',''),('total_cals','Total burn','kcal'),('active_cals','Active burn','kcal'),('exercise_minutes','Exercise','min'),('rhr','Resting HR','bpm'),('hrv','HRV','ms')] %}<div><small>{{ label }}</small><b>{{ fmt(readings.get(key)) }}{% if readings.get(key) is not none and unit %} {{ unit }}{% endif %}</b></div>{% endfor %}
+{% for key,label,unit in [('steps','Steps',''),('active_cals','Active burn','kcal'),('exercise_minutes','Exercise','min'),('rhr','Resting HR','bpm'),('hrv','HRV','ms')] %}<div><small>{{ label }}</small><b>{{ fmt(readings.get(key)) }}{% if readings.get(key) is not none and unit %} {{ unit }}{% endif %}</b></div>{% endfor %}
 <div><small>Sleep</small><b>{{ sleep_text }}</b></div><div><small>Weight</small><b>{{ fmt(readings.get('weight')) }}{% if readings.get('weight') is not none %} lbs{% endif %}</b></div>
 </div><div class="tool-links"><a class="button" href="{{ url_for('reports',view='heart') }}">Heart health trends</a><a class="button" href="{{ url_for('reports',view='weight') }}">Weight history</a><a class="button" href="{{ url_for('sync_diagnostics') }}">Apple Health sync check</a></div></section>
 {% if composition_enabled %}

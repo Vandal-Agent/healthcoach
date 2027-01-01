@@ -409,6 +409,28 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
         minutes=round(sleep*60)
         return f"{minutes//60}h {minutes%60:02d}m"
 
+    def calorie_balance(day, readings):
+        """Compare the same dated ledger and tracker readings, never guessed zeros."""
+        try:
+            entries = ledger.list_food_entries(entry_date=day)
+        except Exception:
+            entries = None
+        known = [number(entry.get("calories")) for entry in entries or []]
+        partial = any(value is None for value in known)
+        eaten = sum(value for value in known if value is not None) if any(value is not None for value in known) else None
+        burn = number(readings.get("total_cals"))
+        if burn is not None and burn <= 0:
+            burn = None
+        balance = burn - eaten if burn is not None and eaten is not None and not partial else None
+        return {"eaten": eaten, "burn": burn, "balance": balance, "partial": partial,
+                "food_available": entries is not None, "logged": bool(entries)}
+
+    def safe_sync_text(reader):
+        try:
+            return reader() or None if reader else None
+        except Exception:
+            return None
+
     @app.get("/health")
     def health():
         if record_health is None:
@@ -422,8 +444,23 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
                 composition = body_composition_reader()
             except Exception:
                 pass  # A separate optional report never blocks sleep/weight entry.
+        previous = day - timedelta(days=1)
+        try:
+            previous_readings = metrics(previous) or {}
+        except Exception:
+            previous_readings = {}
+        prior_balance = calorie_balance(previous, previous_readings)
+        try:
+            previous_burn_received = (prior_balance["burn"] is not None and activity_receipts is not None
+                                      and "total_calories" in (activity_receipts(previous) or ()))
+        except Exception:
+            previous_burn_received = False
         return render_template("health.html", day=day, readings=readings, sleep_text=sleep_text,
-                               composition=composition, composition_enabled=body_composition_reader is not None)
+                               composition=composition, composition_enabled=body_composition_reader is not None,
+                               today_balance=calorie_balance(day, readings), previous=previous,
+                               previous_balance=prior_balance, previous_burn_received=previous_burn_received,
+                               sync_text=safe_sync_text(sync_status),
+                               previous_sync_text=safe_sync_text(yesterday_sync_status))
 
     @app.post("/health/<kind>")
     def save_health(kind):
