@@ -4,8 +4,7 @@
 <section class="card"><h2>Today's Apple Health readings</h2><div class="metrics">
 {% for key,label,unit in [('steps','Steps',''),('total_cals','Total burn','kcal'),('active_cals','Active burn','kcal'),('exercise_minutes','Exercise','min'),('rhr','Resting HR','bpm'),('hrv','HRV','ms')] %}<div><small>{{ label }}</small><b>{{ fmt(readings.get(key)) }}{% if readings.get(key) is not none and unit %} {{ unit }}{% endif %}</b></div>{% endfor %}
 <div><small>Sleep</small><b>{{ sleep_text }}</b></div><div><small>Weight</small><b>{{ fmt(readings.get('weight')) }}{% if readings.get('weight') is not none %} lbs{% endif %}</b></div>
-</div><div class="tool-links"><a class="button" href="{{ url_for('daily_inputs') }}#sleep-entry">Record sleep or weight</a><a class="button" href="{{ url_for('reports',view='heart') }}">Heart health trends</a><a class="button" href="{{ url_for('reports',view='weight') }}">Weight history</a><a class="button" href="{{ url_for('sync_diagnostics') }}">Apple Health sync check</a></div></section>
-<details class="card" id="manual-health"><summary>Manual sleep or weight entry</summary>{% include "health_entry_forms.html" %}</details>
+</div><div class="tool-links"><a class="button" href="{{ url_for('reports',view='heart') }}">Heart health trends</a><a class="button" href="{{ url_for('reports',view='weight') }}">Weight history</a><a class="button" href="{{ url_for('sync_diagnostics') }}">Apple Health sync check</a></div></section>
 {% if composition_enabled %}
 <section class="card" id="body-composition"><h2>Body composition</h2>
 {% if composition is none %}<p class="muted">Body composition unavailable. Try again later.</p>

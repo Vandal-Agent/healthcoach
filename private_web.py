@@ -415,7 +415,6 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
             abort(403, "Manual health entry is not enabled.")
         day = today()
         readings = health_readings(day)
-        actions = {kind: issue(health_binding(day, kind, readings)) for kind in ("sleep","weight")}
         sleep_text = display_sleep(readings)
         composition = None
         if body_composition_reader is not None:
@@ -423,7 +422,7 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
                 composition = body_composition_reader()
             except Exception:
                 pass  # A separate optional report never blocks sleep/weight entry.
-        return render_template("health.html", day=day, readings=readings, actions=actions, sleep_text=sleep_text,
+        return render_template("health.html", day=day, readings=readings, sleep_text=sleep_text,
                                composition=composition, composition_enabled=body_composition_reader is not None)
 
     @app.post("/health/<kind>")
@@ -434,11 +433,11 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
             abort(404)
         day = today()
         if request.form.get("day") != str(day):
-            abort(409, "The date changed. Reopen Health before recording a value.")
+            abort(409, "The date changed. Reopen Daily Inputs before recording a value.")
         value = health_value(kind, request.form.get("value",""))
         with mutation_lock, health_lock:
             if today() != day:
-                abort(409, "The date changed. Reopen Health before recording a value.")
+                abort(409, "The date changed. Reopen Daily Inputs before recording a value.")
             readings = health_readings(day)
             consume(health_binding(day, kind, readings))
             try:
@@ -446,11 +445,9 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
             except Exception:
                 abort(503, "Could not confirm the health entry. Check the current value before retrying.")
             if not ok:
-                abort(409, "The value could not be saved. Reopen Health and try again.")
+                abort(409, "The value could not be saved. Reopen Daily Inputs and try again.")
             flash(message, "success")
-        if request.form.get("return_to") == "inputs":
-            return redirect(url_for("daily_inputs")+"#"+kind+"-entry",code=303)
-        return redirect(url_for("health"), code=303)
+        return redirect(url_for("daily_inputs")+"#"+kind+"-entry",code=303)
 
     def photo_session_active(sid):
         with login_lock:

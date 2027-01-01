@@ -2,7 +2,7 @@ from datetime import date
 from threading import RLock
 from types import SimpleNamespace
 from unittest import TestCase
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 from werkzeug.security import generate_password_hash
 import private_web_runtime
 
@@ -34,6 +34,16 @@ class RuntimeTests(TestCase):
 
     def test_manual_health_routes_to_shared_setters(self):
         import re
+        from contextlib import ExitStack
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from food import database, finder, ledger, library, pantry, goals
+        stack=ExitStack()
+        self.addCleanup(stack.close)
+        path=Path(stack.enter_context(TemporaryDirectory()))/"food.db"
+        for module in (database,finder,ledger,library,pantry,goals):
+            stack.enter_context(patch.object(module,"DATABASE_PATH",path))
+        database.initialize_database(path)
         from datetime import datetime
         from zoneinfo import ZoneInfo
         bot = SimpleNamespace(TELEGRAM_UPDATE_LOCK=RLock(), HEALTH_ROW_LOCK=RLock(),
@@ -51,7 +61,7 @@ class RuntimeTests(TestCase):
         login=client.get("/login",base_url=base)
         client.post("/login",base_url=base,data={"csrf":token(login.data,"csrf"),"password":"test-only"})
         for kind,value,expected in (("sleep","7:15","7:15"),("weight","239.8",239.8)):
-            page=client.get("/health",base_url=base)
+            page=client.get("/inputs",base_url=base)
             form=page.data.split(('action="/health/'+kind+'"').encode())[1].split(b"</form>")[0]
             day=token(form,"day")
             response=client.post("/health/"+kind,base_url=base,data={"csrf":token(form,"csrf"),

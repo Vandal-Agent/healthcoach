@@ -12,7 +12,7 @@
 {% else %}
 <p class="muted">{{ '✓ Workout recorded today' if day==current and activity else ('Workout recorded' if activity else ('Choose any one qualifying session for full daily exercise points.' if day==current else 'No workout recorded.')) }}</p>
 {% if day==current and activity %}<p class="muted">One qualifying session earns full daily exercise points.</p>{% endif %}
-{% if day!=current %}<p class="muted">Past checkoffs can be corrected in <a href="{{ url_for('competition',week=exercise_review_week) }}#day-{{ day }}">Competition</a> during the review window.</p>{% endif %}
+{% if day!=current %}<p class="muted">Past checkoffs can be corrected in <a href="{{ url_for('competition',week=exercise_review_week,section='days',day=day) }}#day-{{ day }}">Competition</a> during the review window.</p>{% endif %}
 <div class="competition-workouts">{% for prefix in ['home_','kroc_'] %}<div><b>{{ 'Home' if prefix=='home_' else 'Kroc Center' }}</b>{% for key,label in input_activities.items() if key.startswith(prefix) %}
 {% if key=='home_strength' %}<a class="button {{ 'competition-checked' if key in activity else '' }}" href="{{ url_for('strength_training',day=day) }}">{{ '☑' if key in activity else '☐' }} Strength ›</a>
 {% else %}{{ check_workout(key,label.removeprefix('Home ').removeprefix('Kroc ')|capitalize,key in activity) }}{% endif %}{% endfor %}</div>{% endfor %}</div>
@@ -20,8 +20,9 @@
 <p class="muted">Extra sessions appear in your weekly tally, not your daily points.</p>
 {% endif %}
 </section>
-<section class="card"><h2>Workout plans</h2><div class="tool-links"><a class="button" href="{{ url_for('strength_training',day=day) }}">Tower 200 strength</a><a class="button" href="{{ url_for('competition',section='stretching') }}#stretching">Stretching workout</a></div></section>
-<section class="card"><div class="tool-links"><a class="button" href="{{ url_for('competition') }}#workout-tally">Weekly workout tally</a><a class="button" href="{{ url_for('leaderboard') }}">Personal records</a></div></section>
+<section class="card"><h2>Workout plans</h2><div class="tool-links"><a class="button" href="{{ url_for('strength_training',day=day) }}">Tower 200 strength</a><a class="button" href="{{ url_for('exercise_home',section='stretching') }}#stretching">Stretching workout</a></div></section>
+<details class="card workout-box" id="stretching"{% if request.args.get("section")=="stretching" %} open{% endif %}><summary>Today's stretching · {{ competition_card.stretch.title }} · {{ competition_card.stretch.duration }}</summary><p>Stay within comfortable range; use a chair or wall for support. Warm up with 2 minutes of easy walking. Then do this five-minute circuit twice or three times, resting as needed. Use about 45 seconds per move and 15 seconds to change positions. Finish with 3 minutes of relaxed breathing. Never push into pain.</p><ul>{% for move in competition_card.stretch.moves %}<li>{{ move }} · ease into the movement, holding gently for up to 20 seconds per side or moving slowly</li>{% endfor %}</ul><p>Allow rest and transitions; stop if you feel pain or dizziness.</p></details>
+<section class="card"><div class="tool-links"><a class="button" href="{{ url_for('leaderboard') }}">Personal records</a></div></section>
 {% else %}
 <section class="card" id="workout"><h2>Choose today's workout</h2><p>{% if game and (game.checkoff or (game.strength and game.strength.completed)) %}✓ Workout recorded today{% else %}Choose an activity that works for you today.{% endif %}</p><div class="tool-links"><a class="button" href="{{ url_for('strength_training',day=day) }}">Tower 200 strength</a><a class="button" href="{{ url_for('leaderboard') }}">Personal records</a></div></section>
 {% include "daily_game_card.html" %}

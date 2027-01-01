@@ -63,15 +63,18 @@ class CompetitionTests(TestCase):
         with patch("private_web_competition.fetch_peer",return_value=None):
             page=self.client.get("/competition",base_url=BASE)
             self.assertEqual(page.status_code,200)
-            self.assertIn(b"Steps <b>12.5 / 12.5",page.data)
-            self.assertIn(b"Sleep <b>Pending / 12.5",page.data)
+            self.assertRegex(page.data,rb'Steps <small>/ 12.5</small></th><td>12.5</td>')
+            self.assertRegex(page.data,rb'Sleep <small>/ 12.5</small></th><td>Pending</td>')
 
-    def test_sharing_is_accessible_above_long_daily_and_goal_sections(self):
+    def test_sharing_settings_are_accessible_without_cluttering_scoreboard(self):
         page=self.client.get("/competition",base_url=BASE)
         self.assertEqual(page.status_code,200)
-        self.assertLess(page.data.index(b"Weekly scores"),page.data.index(b'id="sharing"'))
-        self.assertLess(page.data.index(b'id="sharing"'),page.data.index(b"Daily details"))
-        self.assertLess(page.data.index(b'id="sharing"'),page.data.index(b'id="settings"'))
+        self.assertLess(page.data.index(b'/settings/competition?section=sharing#sharing'),page.data.index(b'id="weekly-scores"'))
+        self.assertNotIn(b'action="/competition/sharing"',page.data)
+        preferences=self.client.get("/settings/competition?section=sharing",base_url=BASE)
+        self.assertEqual(preferences.status_code,200)
+        self.assertIn(b'action="/competition/sharing"',preferences.data)
+        self.assertRegex(preferences.data,rb'id="sharing"\s+open')
 
     def test_own_checkoffs_with_csrf(self):
         f=self.get_form("/exercise","/competition/check")
@@ -80,7 +83,7 @@ class CompetitionTests(TestCase):
         self.assertTrue(get_checkoffs(NOW,NOW).get(NOW))
         self.assertEqual(self.client.post("/competition/check",base_url=BASE,data=f).status_code,409)
     def test_settings_and_manual_goal(self):
-        f=self.get_form("/competition","/competition/settings")
+        f=self.get_form("/settings/competition","/competition/settings")
         res=self.client.post("/competition/settings",base_url=BASE,data={**f,"name-0":"Liquid IV","days-0":"4","source-0":"manual","protein":"100","steps":"8000","sleep":"7","pizza_loss":"1","higher_loss":"1.5"})
         self.assertEqual(res.status_code,303,res.data)
         self.assertEqual(load_settings(NOW-timedelta(days=NOW.weekday()))["goals"][0]["name"],"Liquid IV")
@@ -152,13 +155,13 @@ class CompetitionTests(TestCase):
             self.assertNotIn(b'Trish',page.data)
             exercise=self.client.get("/exercise",base_url=BASE)
             self.assertEqual(exercise.status_code,200)
-            self.assertIn(b'/competition?section=stretching#stretching',exercise.data)
-            self.assertIn(b'/competition#workout-tally',exercise.data)
+            self.assertIn(b'/exercise?section=stretching#stretching',exercise.data)
+            self.assertNotIn(b'#workout-tally',exercise.data)
             self.assertIn(b'id="workout"',exercise.data)
             settings=self.client.get("/settings",base_url=BASE)
-            self.assertIn(b'/competition?section=settings#settings',settings.data)
-            self.assertIn(b'/competition?section=sharing#sharing',settings.data)
+            self.assertIn(b'/settings/competition?section=settings#settings',settings.data)
+            self.assertIn(b'/settings/competition?section=sharing#sharing',settings.data)
             fetch.assert_not_called()
             for section in ("stretching","settings","sharing"):
-                response=self.client.get("/competition?section="+section,base_url=BASE)
+                response=self.client.get("/competition?section="+section,base_url=BASE,follow_redirects=True)
                 self.assertRegex(response.data,rb'id="'+section.encode()+rb'"\s+open')

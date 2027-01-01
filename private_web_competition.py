@@ -9,7 +9,7 @@ from flask import abort, flash, redirect, render_template, request, url_for
 from food.competition import (
     START, ACTIVITIES, GOAL_SOURCES, PARTS, MAXIMUM, select_week, week_start, editable_day,
     load_settings, save_settings, get_checkoffs, set_checkoff, sharing, set_sharing,
-    build_week, validate_snapshot, reward_status, stretch_for_day, has_final,
+    build_week, validate_snapshot, reward_status, has_final,
 )
 
 
@@ -57,6 +57,11 @@ def register_competition_routes(app, *, config, today, reader, issue, consume, m
 
     @app.get("/competition")
     def competition():
+        section=request.args.get("section")
+        if section in ("settings","sharing"):
+            return redirect(url_for("competition_preferences",section=section)+"#"+section)
+        if section=="stretching":
+            return redirect(url_for("exercise_home",section="stretching")+"#stretching")
         current=today(); start=requested_week(current)
         own=local(start,current)
         consent=sharing()
@@ -75,7 +80,7 @@ def register_competition_routes(app, *, config, today, reader, issue, consume, m
                     if key!="home_strength" and day!=current:
                         row["actions"][key]=token(day,key,key in own_day["activities"])
                 for g in own["goals"]:
-                    if g["source"]=="manual":
+                    if g["source"]=="manual" and day!=current:
                         row["goal_actions"][g["id"]]=token(day,"goal:"+g["id"],str(day) in g["checked"])
             days.append(row)
         tracy=own if config.own_name=="Tracy" else peer
@@ -85,9 +90,6 @@ def register_competition_routes(app, *, config, today, reader, issue, consume, m
         reward_final=bool(peer and own["complete"] and peer["complete"] and loss is not None)
         rewards=reward_status(combined or 0,loss,reward_final,*thresholds)
         if rewards[-1]["eligible"]: rewards[-2]["eligible"]=False
-        next_week=week_start(current)+timedelta(days=7)
-        setting=load_settings(next_week)
-        settings_action=issue(("competition-settings",str(current),setting)) if writable else None
         composition=None
         if body_composition_reader and config.own_name=="Trish" and start==week_start(current):
             try: composition=(body_composition_reader() or {}).get("lean_body_mass_lb")
@@ -96,14 +98,25 @@ def register_competition_routes(app, *, config, today, reader, issue, consume, m
             return sum(bool(day and any(a.startswith("kroc_") for a in day["activities"])) for day in snapshot["days"]) if snapshot else None
         return render_template("competition.html",own=own,peer=peer,own_name=config.own_name,peer_name=config.peer_name,
             own_kroc=kroc_count(own),peer_kroc=kroc_count(peer),
-            days=days,current=current,start=start,end=start+timedelta(days=6),parts=zip(PARTS,MAXIMUM),
-            activities=ACTIVITIES,sources=GOAL_SOURCES,consent=consent,combined=combined,rewards=rewards,reward_final=reward_final,
-            loss=loss,setting=setting,next_week=next_week,settings_action=settings_action,
-            sharing_action=issue(("competition-sharing",consent)) if writable else None,
+            days=days,today_row=next((row for row in days if row["day"]==current),None),
+            current=current,start=start,end=start+timedelta(days=6),parts=list(zip(PARTS,MAXIMUM)),
+            activities=ACTIVITIES,consent=consent,combined=combined,rewards=rewards,reward_final=reward_final,
+            loss=loss,
             previous=start-timedelta(days=7) if start>START else None,
             following=start+timedelta(days=7) if start<week_start(current) else None,
             review=week_start(current)-timedelta(days=7) if current.weekday()==0 and week_start(current)>START else None,
-            stretch=stretch_for_day(current),composition=composition)
+            composition=composition)
+
+    @app.get("/settings/competition")
+    def competition_preferences():
+        current=today()
+        next_week=week_start(current)+timedelta(days=7)
+        setting=load_settings(next_week)
+        consent=sharing()
+        return render_template("competition_preferences.html",own_name=config.own_name,
+            setting=setting,next_week=next_week,sources=GOAL_SOURCES,consent=consent,
+            settings_action=issue(("competition-settings",str(current),setting)) if writable else None,
+            sharing_action=issue(("competition-sharing",consent)) if writable else None)
 
     @app.post("/competition/check")
     def competition_check():
@@ -128,7 +141,7 @@ def register_competition_routes(app, *, config, today, reader, issue, consume, m
                 return redirect(url_for("daily_inputs")+"#personal-goals",code=303)
             if destination in ("inputs","exercise") and key in ACTIVITIES:
                 return redirect(url_for("exercise_home")+"#workout",code=303)
-        return redirect(url_for("competition",week=week_start(day))+"#day-"+str(day),code=303)
+        return redirect(url_for("competition",week=week_start(day),section="days",day=day)+"#day-"+str(day),code=303)
 
     @app.post("/competition/settings")
     def competition_settings():
@@ -150,7 +163,7 @@ def register_competition_routes(app, *, config, today, reader, issue, consume, m
                 effective=save_settings(current,goals,targets,low,high)
             except (ValueError,TypeError) as exc: abort(400,str(exc))
         flash(f"Goals saved for the week of {effective}.","success")
-        return redirect(url_for("competition")+"#settings",code=303)
+        return redirect(url_for("competition_preferences",section="settings")+"#settings",code=303)
 
     @app.post("/competition/sharing")
     def competition_sharing():
@@ -160,7 +173,7 @@ def register_competition_routes(app, *, config, today, reader, issue, consume, m
         with mutation_lock:
             consume(("competition-sharing",sharing()))
             set_sharing(choice!="off",choice=="weights")
-        return redirect(url_for("competition")+"#sharing",code=303)
+        return redirect(url_for("competition_preferences",section="sharing")+"#sharing",code=303)
 
     @app.get("/internal/competition")
     def competition_peer():

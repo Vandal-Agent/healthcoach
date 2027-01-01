@@ -136,9 +136,9 @@ class NavigationTests(TestCase):
             self.assertEqual(re.search(score,first.data)[0],re.search(score,self.client.get("/",base_url=BASE).data)[0])
             peer.assert_not_called()
 
-    def test_competition_today_links_to_exercise_and_past_correction_stays(self):
+    def test_competition_today_shows_scores_and_past_correction_stays(self):
         page=self.client.get("/competition",base_url=BASE)
-        self.assertIn(b'href="/exercise"',page.data)
+        self.assertIn(b'id="today-score"',page.data)
         forms=self.workout_forms(page)
         self.assertFalse(any(f["day"]==str(NOW) and not f["key"].startswith("goal:") for f in forms))
         past=NOW-timedelta(days=1)

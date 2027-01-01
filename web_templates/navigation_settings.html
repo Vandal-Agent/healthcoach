@@ -4,7 +4,7 @@
 <section class="card"><h2>Goals &amp; tracking</h2><div class="tool-links">
 {% if goal_editor_available %}<a class="button" href="{{ url_for('goal_editor') }}">Weight goal</a>{% endif %}
 {% if writable %}<a class="button" href="{{ url_for('meal_targets_settings') }}">Meal targets</a>{% endif %}
-{% if together_enabled %}<a class="button" href="{{ url_for('competition',section='settings') }}#settings">Competition goals</a><a class="button" href="{{ url_for('competition',section='sharing') }}#sharing">Competition sharing</a>{% else %}<a class="button" href="{{ url_for('score_settings') }}">Scoring settings</a>{% endif %}
+{% if together_enabled %}<a class="button" href="{{ url_for('competition_preferences',section='settings') }}#settings">Competition goals</a><a class="button" href="{{ url_for('competition_preferences',section='sharing') }}#sharing">Competition sharing</a>{% else %}<a class="button" href="{{ url_for('score_settings') }}">Scoring settings</a>{% endif %}
 <a class="button" href="{{ url_for('reports',view='goals') }}">View goals</a></div></section>
 <section class="card"><h2>Connections &amp; data</h2><div class="tool-links">
 <a class="button" href="{{ url_for('sync_diagnostics') }}">Apple Health sync check</a>

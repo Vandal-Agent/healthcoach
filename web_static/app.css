@@ -163,3 +163,21 @@ textarea{width:100%;min-height:80px;padding:10px;border:1px solid #b7c9bf;border
 .find-result{margin-bottom:8px;min-height:58px}.find-result .home-tile-content strong{font-size:17px}
 
 .visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+
+/* Scoreboard: make today's comparison and weekly totals the visual focus. */
+.scoreboard h2{margin:0 0 .65rem}
+.scoreboard-scores{margin:.4rem 0 .65rem}
+.scoreboard-scores>div{padding:.7rem .45rem;text-align:center;background:#e8f1ea;border-radius:12px;min-width:0}
+.scoreboard-scores strong{display:block;font-size:clamp(22px,6vw,32px);line-height:1.25;overflow-wrap:anywhere}
+.scoreboard-scores strong small{display:inline;font-size:.75rem}
+.scoreboard-lead{padding:.45rem .6rem;background:#e1efe6;border-radius:8px;font-weight:650;text-align:center}
+.scoreboard-table th:first-child,.scoreboard-rewards th:first-child{width:40%}
+.scoreboard-table th small{display:inline;font-weight:400}
+.scoreboard-table td,.scoreboard-rewards td{font-variant-numeric:tabular-nums;font-size:.9rem}
+.scoreboard-table th,.scoreboard-table td,.scoreboard-rewards th,.scoreboard-rewards td{padding:.42rem .25rem}
+.scoreboard-period{gap:.3rem}
+.scoreboard-days{border-top:1px solid #dce7df;padding-top:.5rem}
+.scoreboard-days>summary,.scoreboard-details>summary{display:flex;align-items:center;justify-content:space-between;gap:.55rem;cursor:pointer;font-weight:700;color:#22694f;min-height:36px}
+.scoreboard-days>summary span,.scoreboard-details>summary span{font-weight:500;color:#526c61;font-size:.78rem;text-align:right}
+.scoreboard-days>summary::after,.scoreboard-details>summary::after{content:"+";margin-left:auto;font-size:1.2rem;line-height:1}
+.scoreboard-days[open]>summary::after,.scoreboard-details[open]>summary::after{content:"−"}

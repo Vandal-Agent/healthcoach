@@ -8,6 +8,16 @@ import private_web
 
 class WebHealthTests(TestCase):
     def setUp(self):
+        from contextlib import ExitStack
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from food import database, finder, ledger, library, pantry, goals
+        stack=ExitStack()
+        self.addCleanup(stack.close)
+        path=Path(stack.enter_context(TemporaryDirectory()))/"food.db"
+        for module in (database,finder,ledger,library,pantry,goals):
+            stack.enter_context(patch.object(module,"DATABASE_PATH",path))
+        database.initialize_database(path)
         self.day = date(2026,12,24)
         self.values = {"sleep_hours":None,"weight":240.5}
         self.writes = []
@@ -33,7 +43,7 @@ class WebHealthTests(TestCase):
         self.client.post("/login",data={"csrf":self.token(form,"csrf"),"password":"test-password"})
 
     def form(self,kind):
-        response=self.client.get("/health")
+        response=self.client.get("/inputs")
         self.assertEqual(response.status_code,200)
         # Each independent form carries its own one-time token.
         part=response.data.split(('action="/health/'+kind+'"').encode())[1].split(b"</form>")[0]
@@ -47,7 +57,8 @@ class WebHealthTests(TestCase):
         response=self.client.get("/health")
         self.assertIn(b"Not recorded",response.data)
         self.assertIn(b"240.5",response.data)
-        self.assertIn(b"Last night",response.data)
+        self.assertNotIn(b'action="/health/sleep"',response.data)
+        self.assertIn(b"Last night",self.client.get("/inputs").data)
         self.assertEqual(self.client.post("/health/sleep",data={"value":"7:15"}).status_code,400)
         self.record.assert_not_called()
 

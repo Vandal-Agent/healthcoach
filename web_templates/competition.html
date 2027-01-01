@@ -1,15 +1,16 @@
 {% extends "base.html" %}{% block content %}
 {% macro n(v) %}{{ 'Pending' if v is none else ('%.1f'|format(v)).rstrip('0').rstrip('.') }}{% endmacro %}
-{% macro score(row) %}{{ n(row.parts|reject('none')|sum) if row else '—' }}{% endmacro %}
+{% macro score(row) %}{{ '—' if not row else ('Pending' if row.parts|reject('none')|list|length == 0 else n(row.parts|reject('none')|sum)) }}{% endmacro %}
 {% macro check(row,key,checked,label,token) %}
 <form method="post" action="{{ url_for('competition_check') }}" class="competition-check"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="action" value="{{ token }}"><input type="hidden" name="day" value="{{ row.day }}"><input type="hidden" name="key" value="{{ key }}"><input type="hidden" name="checked" value="{{ 'no' if checked else 'yes' }}"><button class="{{ 'competition-checked' if checked else 'quiet' }}" aria-pressed="{{ 'true' if checked else 'false' }}">{{ '☑' if checked else '☐' }} {{ label }}</button></form>
 {% endmacro %}
 {% macro workouts(row) %}
 {% if row.own %}
-<div class="competition-workouts"><div><b>Home</b>{% for key,label in activities.items() if key.startswith('home_') %}
-{% if key=='home_strength' %}<a class="button {{ 'competition-checked' if key in row.own.activities else '' }}" href="{{ url_for('strength_training',day=row.day) }}">{{ '☑' if key in row.own.activities else '☐' }} Strength</a>
-{% elif row.actions.get(key) %}{{ check(row,key,key in row.own.activities,label.removeprefix('Home ')|capitalize,row.actions[key]) }}{% else %}<p>{{ '☑' if key in row.own.activities else '☐' }} {{ label }}</p>{% endif %}
-{% endfor %}</div><div><b>Kroc</b>{% for key,label in activities.items() if key.startswith('kroc_') %}{% if row.actions.get(key) %}{{ check(row,key,key in row.own.activities,label.removeprefix('Kroc ')|capitalize,row.actions[key]) }}{% else %}<p>{{ '☑' if key in row.own.activities else '☐' }} {{ label }}</p>{% endif %}{% endfor %}</div></div>
+<div class="competition-workouts">{% for prefix in ['home_','kroc_'] %}<div><b>{{ 'Home' if prefix=='home_' else 'Kroc Center' }}</b>{% for key,label in activities.items() if key.startswith(prefix) %}
+{% if key=='home_strength' and row.editable %}<a class="button {{ 'competition-checked' if key in row.own.activities else '' }}" href="{{ url_for('strength_training',day=row.day) }}">{{ '☑' if key in row.own.activities else '☐' }} Strength</a>
+{% elif row.actions.get(key) %}{{ check(row,key,key in row.own.activities,label.removeprefix('Home ').removeprefix('Kroc ')|capitalize,row.actions[key]) }}
+{% else %}<p>{{ '☑' if key in row.own.activities else '☐' }} {{ label.removeprefix('Home ').removeprefix('Kroc ')|capitalize }}</p>{% endif %}
+{% endfor %}</div>{% endfor %}</div>
 {% endif %}
 {% endmacro %}
 {% macro goals_for_day(row) %}
@@ -18,55 +19,74 @@
 {% else %}<p>{{ '☑' if (row.day|string) in g.checked else '☐' }} {{ g.name }}{% if g.source!='manual' %} <small>Automatic</small>{% endif %}</p>{% endif %}
 {% endfor %}
 {% endmacro %}
-<a class="back" href="{{ url_for('home') }}">← Today</a><p class="eyebrow">HOUSEHOLD CHALLENGE</p><h1>Competition</h1>
-<p class="muted">{{ start.strftime('%b %d') }} – {{ end.strftime('%b %d, %Y') }} · Monday–Sunday</p>
-<div class="row"><div>{% if previous %}<a class="button" href="{{ url_for('competition',week=previous) }}">← Previous week</a>{% endif %}</div><div>{% if following %}<a class="button" href="{{ url_for('competition',week=following) }}">Next week →</a>{% endif %}</div></div>
-{% if review and start!=review %}<p><a class="button" href="{{ url_for('competition',week=review) }}">Review last week before it closes tonight</a></p>{% endif %}
-{% for row in days if row.day==current and row.own %}
-<section class="card competition-today" id="day-{{ row.day }}"><p class="eyebrow">TODAY · {{ own_name }}</p><h2>Daily check-ins</h2><p><a class="button" href="{{ url_for('daily_inputs') }}">Daily Inputs</a></p><h3>My personal goals</h3>{% if own.goals %}{{ goals_for_day(row) }}{% else %}<a class="button" href="#settings">Set up my goals</a>{% endif %}
-<h3>Today's workout</h3>
-<div class="game-score"><strong>{{ score(row.own) }}<small> / 100</small></strong><span>Daily points so far</span></div>
-<p class="muted">Choose any one qualifying session for 50 points, even on a gentle recovery day. Record each real session only once. Extra sessions appear in your tally, not your score.</p>
-<p>{% for key in row.own.activities %}{{ '☑' }} {{ activities[key] }}{% if not loop.last %} · {% endif %}{% else %}No workout recorded today.{% endfor %}</p>
-<a class="button" href="{{ url_for('exercise_home') }}">Record workout</a>
-<details class="workout-box" id="stretching"{% if request.args.get("section")=="stretching" %} open{% endif %}><summary>Today's stretching · {{ stretch.title }} · {{ stretch.duration }}</summary><p>Stay within comfortable range; use a chair or wall for support. Warm up with 2 minutes of easy walking. Then do this five-minute circuit twice or three times, resting as needed. Use about 45 seconds per move and 15 seconds to change positions. Finish with 3 minutes of relaxed breathing. Never push into pain.</p><ul>{% for move in stretch.moves %}<li>{{ move }} · ease into the movement, holding gently for up to 20 seconds per side or moving slowly</li>{% endfor %}</ul><p>Allow rest and transitions; stop if you feel pain or dizziness.</p></details>
-<h3>Everyday health · automatic</h3><div class="competition-health">{% for label in ['Meals','Protein','Steps','Sleep'] %}<span>{{ label }} <b>{{ n(row.own.parts[loop.index0]) }} / 12.5</b></span>{% endfor %}</div>
-<p class="muted">Breakfast, lunch and dinner count; snacks do not.</p></section>
-{% endfor %}
-<section class="card"><h2>Weekly scores</h2><div class="game-stats"><div><small>{{ own_name }}</small><strong>{{ n(own.weekly) }} / 100</strong></div><div><small>{{ peer_name }}</small><strong>{{ n(peer.weekly) if peer else '—' }} / 100</strong></div></div>
-<p><b>Combined {{ n(combined) if combined is not none else '—' }} / 200</b></p><progress value="{{ combined or 0 }}" max="200"></progress><p class="muted">40 health + 40 exercise + 20 personal goals per person. Scores rounded for display. {{ 'Week closed.' if own.closed else 'Provisional through Monday review.' }}</p>
-{% if not consent.scores %}<p class="notice">Sharing is off. Only your own information is visible. <a href="#sharing">Sharing settings</a></p>{% elif not peer %}<p class="notice">Your partner hasn't enabled Competition sharing or is temporarily unavailable.</p>{% endif %}
-<table class="together-table"><thead><tr><th>Day / 100</th><th>{{ own_name }}</th><th>{{ peer_name }}</th></tr></thead><tbody>{% for row in days %}<tr><th><a href="#day-{{ row.day }}">{{ row.day.strftime('%a %d') }}</a></th><td>{{ score(row.own) }}</td><td>{{ score(row.peer) }}</td></tr>{% endfor %}<tr><th>Personal / 20</th><td>{{ n(own.personal) }}</td><td>{{ n(peer.personal) if peer else '—' }}</td></tr></tbody></table>
+{% macro comparison(row) %}
+<table class="together-table scoreboard-table"><thead><tr><th scope="col">Points</th><th scope="col">{{ own_name }}</th><th scope="col">{{ peer_name }}</th></tr></thead><tbody>
+{% for label,max in parts %}{% set i=loop.index0 %}<tr><th scope="row">{{ label }} <small>/ {{ max }}</small></th><td>{{ n(row.own.parts[i]) if row.own else '—' }}</td><td>{{ n(row.peer.parts[i]) if row.peer else '—' }}</td></tr>{% endfor %}
+</tbody></table>
+{% endmacro %}
+<a class="back" href="{{ url_for('home') }}">← Home</a><h1>Competition</h1>
+{% if today_row and today_row.own %}
+<section class="card scoreboard" id="today-score">
+<p class="eyebrow">TODAY · {{ current.strftime('%A, %b %d') }}</p><h2>Today's scores</h2>
+<div class="game-stats scoreboard-scores">
+<div><small>{{ own_name }}</small><strong>{{ score(today_row.own) }}<small> / 100</small></strong></div>
+<div><small>{{ peer_name }}</small><strong>{{ score(today_row.peer) }}{% if today_row.peer %}<small> / 100</small>{% endif %}</strong></div>
+</div>
+{% if today_row.peer and today_row.own.parts|reject('none')|list and today_row.peer.parts|reject('none')|list %}
+{% set a=today_row.own.parts|reject('none')|sum %}{% set b=today_row.peer.parts|reject('none')|sum %}
+<p class="scoreboard-lead">{% if (a-b)|abs<0.05 %}Tied so far{% elif a>b %}{{ own_name }} leads by {{ n(a-b) }} points{% else %}{{ peer_name }} leads by {{ n(b-a) }} points{% endif %}</p>
+{% endif %}
+{{ comparison(today_row) }}
+<p class="muted">Points so far. Pending readings aren't counted yet. Breakfast, lunch and dinner count; snacks don't.</p>
 </section>
-<details class="card" id="sharing" {% if not consent.scores or request.args.get("section")=="sharing" %}open{% endif %}><summary>Sharing</summary><p>Both accounts must opt in again. Sharing includes weekly and daily Competition points, workout categories and personal goal names/checkmarks, including past Competition weeks. Weekly average weights and change require separate consent. Raw readings, diary entries, body composition and individual targets stay private. Your partner cannot change your checkmarks.</p>
-{% if sharing_action %}<form method="post" action="{{ url_for('competition_sharing') }}"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="action" value="{{ sharing_action }}"><p>Current: {{ 'Scores, goals and weekly average weights' if consent.weights else ('Scores and goals' if consent.scores else 'Off') }}</p><button name="choice" value="scores">Share scores and goals only</button><button name="choice" value="weights">Also share weekly average weights</button><button class="quiet" name="choice" value="off">Stop sharing</button></form>{% endif %}</details>
-<section class="card" id="weekly-rewards"><h2>Weekly progress & rewards</h2><p>Weight is separate from competition points. Compare weekly averages rather than individual weigh-ins.</p>
-{% for person,snapshot in [(own_name,own),(peer_name,peer)] %}{% if snapshot and snapshot.weight %}<p><b>{{ person }}</b> · {{ n(snapshot.weight.average) }} lb average ({{ snapshot.weight.count }} weigh-ins) · previous {{ n(snapshot.weight.prior_average) }} lb ({{ snapshot.weight.prior_count }} weigh-ins)</p>{% endif %}{% endfor %}
-<p>My finalized total calories burned: {{ n(own.burn.by_day.values()|sum) if own.burn.count else 'Pending' }} kcal · average {{ n(own.burn.average) }} kcal ({{ own.burn.count }}/7 days).</p>
-<p>Tracy's weekly weight change: {% if loss is none %}Pending (at least 3 weigh-ins in each week and sharing needed){% elif loss<0 %}{{ n(-loss) }} lb gained{% elif loss==0 %}No change{% else %}{{ n(loss) }} lb lost{% endif %}.</p>
-{% for reward in rewards %}<div class="row"><b>{{ reward.name }}</b><span>{{ reward.threshold }}/200 + {{ n(reward.loss) }} lb · {% if reward.eligible %}Earned{% elif loop.index==3 and rewards[-1].eligible %}Higher reward earned{% elif reward_final %}Not earned{% else %}Pending{% endif %}</span></div>{% endfor %}
-<p class="muted">Eligibility only; no purchase or wager is placed. Rewards confirmed after Monday review when required data is available. Focus on sustainable habits, not forcing weight change.</p>
-{% if composition %}<h3>My lean body mass trend</h3><p>Latest {{ n(composition.latest) }} lb · {{ composition.date_label }}</p><p>28-day average {{ n(composition.average_28_days) }} lb ({{ composition.average_day_count }} days). First recorded {{ n(composition.baseline) }} lb on {{ composition.baseline_date }}.</p><small>Private, not scored. Scale estimates vary with hydration; use trends and strength progress rather than weekly changes.</small>{% endif %}</section>
-<section class="card"><h2>Daily details</h2>
+{% endif %}
+{% if not consent.scores %}<p class="notice">Sharing is off. Only your information is visible. <a href="{{ url_for('competition_preferences',section='sharing') }}#sharing">Sharing settings</a></p>{% elif not peer %}<p class="notice">Your partner hasn't enabled sharing or their results are temporarily unavailable.</p>{% endif %}
+<section class="card scoreboard" id="weekly-scores">
+<div class="row"><h2>{% if today_row %}This week{% else %}Weekly scores{% endif %}</h2><span class="muted">{{ 'Closed' if own.closed else 'Provisional' }}</span></div>
+<p class="muted">{{ start.strftime('%b %d') }} – {{ end.strftime('%b %d, %Y') }}</p>
+<div class="game-stats scoreboard-scores"><div><small>{{ own_name }}</small><strong>{{ n(own.weekly) }}<small> / 100</small></strong></div><div><small>{{ peer_name }}</small><strong>{{ n(peer.weekly) if peer else '—' }}{% if peer %}<small> / 100</small>{% endif %}</strong></div></div>
+<p class="muted">40 health + 40 exercise + 20 personal goals. {{ 'Week closed.' if own.closed else 'Review and corrections allowed through Monday.' }}</p>
+<div class="row scoreboard-period"><div>{% if previous %}<a class="quiet" href="{{ url_for('competition',week=previous) }}">← Previous week</a>{% endif %}</div><div>{% if following %}<a class="quiet" href="{{ url_for('competition',week=following) }}">Next week →</a>{% endif %}</div></div>
+{% if review and start!=review %}<p><a class="button" href="{{ url_for('competition',week=review,section='days') }}#weekly-days">Review last week before it closes tonight</a></p>{% endif %}
+<details class="scoreboard-days" id="weekly-days"{% if request.args.get('section')=='days' %} open{% endif %}><summary>Daily scores &amp; review <span>Mon–Sun</span></summary>
+<p class="muted">Daily points: {{ own_name }} · {{ peer_name }}</p>
 {% for row in days %}
-<details class="together-day" {% if row.day==current %}open{% endif %} {% if row.day!=current %}id="day-{{ row.day }}"{% endif %}><summary><span>{{ row.day.strftime('%A, %b %d') }}</span><span>{{ score(row.own) }} · {{ score(row.peer) }}</span></summary>
+<details class="together-day" id="day-{{ row.day }}"{% if request.args.get('section')=='days' and request.args.get('day')==row.day|string %} open{% endif %}><summary><span>{{ row.day.strftime('%a, %b %d') }}</span><span>{{ score(row.own) }} · {{ score(row.peer) }}</span></summary>
 {% if row.own %}
-<table class="together-table"><thead><tr><th>Points</th><th>{{ own_name }}</th><th>{{ peer_name }}</th></tr></thead><tbody>{% for label,max in [('Meals',12.5),('Protein',12.5),('Steps',12.5),('Sleep',12.5),('Exercise',50)] %}{% set i=loop.index0 %}<tr><th>{{ label }}</th><td>{{ n(row.own.parts[i]) }} / {{ max }}</td><td>{{ n(row.peer.parts[i]) if row.peer else '—' }}</td></tr>{% endfor %}</tbody></table>
+{{ comparison(row) }}
 {% if row.own.activity_final and own.burn.by_day.get(row.day|string) %}<p class="muted">My final calories burned: {{ n(own.burn.by_day[row.day|string]) }} kcal.</p>{% endif %}
 {% if row.day<current and not row.own.activity_final %}<p class="muted">Previous-day activity sync incomplete; displayed score is provisional.</p>{% endif %}
-{% if row.day!=current %}{{ workouts(row) }}{{ goals_for_day(row) }}{% endif %}
+{% if row.day<current %}<h3>{{ 'Correct my checkoffs' if row.editable else 'Recorded workouts & goals' }}</h3>{{ workouts(row) }}{{ goals_for_day(row) }}{% else %}<p class="muted">Today's checkoffs are recorded in Daily Inputs and Exercise.</p>{% endif %}
 {% if row.peer %}<p><b>{{ peer_name }} workouts:</b> {% for key in row.peer.activities %}{{ activities[key] }}{% if not loop.last %}, {% endif %}{% else %}None checked{% endfor %}</p>{% endif %}
-{% else %}<p class="muted">Not yet scored.</p>{% endif %}</details>
-{% endfor %}</section>
-<section class="card" id="workout-tally"><h2>Weekly workout tally</h2><table class="together-table"><thead><tr><th>Activity</th><th>{{ own_name }}</th><th>{{ peer_name }}</th></tr></thead><tbody>
-{% for key,label in activities.items() %}<tr><th>{{ label }}</th><td>{{ own.days|reject('none')|selectattr('activities','contains',key)|list|length }}</td><td>{{ peer.days|reject('none')|selectattr('activities','contains',key)|list|length if peer else '—' }}</td></tr>{% endfor %}</tbody></table><p><b>Days with a workout:</b> {{ own.days|reject('none')|selectattr('activities')|list|length }}/7{% if peer %} · {{ peer_name }} {{ peer.days|reject('none')|selectattr('activities')|list|length }}/7{% endif %}</p><p class="muted">Sessions by type. Take lighter days as needed; the daily exercise score never exceeds 50.</p><p><b>Kroc visits (distinct days):</b> {{ own_kroc }}{% if peer %} · {{ peer_name }} {{ peer_kroc }}{% endif %}</p></section>
-<section class="card" id="weekly-personal-goals"><h2>Personal goals · 20 points</h2>
-{% for person,snapshot in [(own_name,own),(peer_name,peer)] %}<h3>{{ person }}</h3>{% if snapshot %}{% for goal in snapshot.goals %}<div class="competition-goal"><b>{{ goal.name }} · {{ [goal.checked|length,goal.days]|min }}/{{ goal.days }}</b><div class="competition-week-grid">{% for row in days %}<span><small>{{ row.day.strftime('%a') }}</small>{% if person==own_name and row.goal_actions.get(goal.id) %}<form method="post" action="{{ url_for('competition_check') }}" class="competition-grid-check"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="action" value="{{ row.goal_actions[goal.id] }}"><input type="hidden" name="day" value="{{ row.day }}"><input type="hidden" name="key" value="goal:{{ goal.id }}"><input type="hidden" name="checked" value="{{ 'no' if (row.day|string) in goal.checked else 'yes' }}"><button aria-label="{{ goal.name }} {{ row.day.strftime('%A') }}" aria-pressed="{{ 'true' if (row.day|string) in goal.checked else 'false' }}">{{ '✓' if (row.day|string) in goal.checked else '○' }}</button></form>{% elif (row.day|string) in goal.checked %}✓{% else %}○{% endif %}</span>{% endfor %}</div></div>{% else %}<p class="muted">No goals set yet.</p>{% endfor %}{% else %}<p class="muted">Not shared yet.</p>{% endif %}{% endfor %}
-<p class="muted">Each person's personal goals share the same 20 points equally, regardless of how many goals or days are required.</p></section>
-<details class="card" id="settings" {% if not own.goals or request.args.get("section")=="settings" %}open{% endif %}><summary>My goal settings</summary><p class="muted">Initial setup applies this week; subsequent changes start the following Monday ({{ next_week }}). Same weekly maximum for both accounts.</p>
-{% if settings_action %}<form method="post" action="{{ url_for('competition_settings') }}"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="action" value="{{ settings_action }}">
-<label>Protein target (g)<input name="protein" type="number" min="30" max="250" step="0.1" value="{{ setting.targets.protein }}" required></label><label>Steps target<input name="steps" type="number" min="1000" max="20000" value="{{ setting.targets.steps }}" required></label><label>Sleep target (hours)<input name="sleep" type="number" min="6" max="10" step="0.5" value="{{ setting.targets.sleep }}" required></label>
-{% if own_name=='Tracy' %}<label>Pizza/movie weight change (lb)<input name="pizza_loss" type="number" min=".5" max="2" step=".1" value="{{ setting.pizza_loss }}" required></label><label>Higher reward weight change (lb)<input name="higher_loss" type="number" min=".5" max="2" step=".1" value="{{ setting.higher_loss }}" required></label>{% endif %}
-<details open><summary>Personal goals (leave unused rows blank)</summary>{% for i in range(10) %}{% set goal=setting.goals[i] if i<setting.goals|length else none %}{% if i==[3,setting.goals|length]|max %}<details><summary>More goals</summary>{% endif %}
-<div class="competition-goal-editor"><input type="hidden" name="id-{{ i }}" value="{{ goal.id if goal else '' }}"><label>Goal {{ i+1 }}<input name="name-{{ i }}" maxlength="64" value="{{ goal.name if goal else '' }}" placeholder="e.g. Liquid IV"></label><label>Days per week<input name="days-{{ i }}" type="number" min="1" max="7" value="{{ goal.days if goal else 7 }}"></label><label>How to track<select name="source-{{ i }}">{% for key,label in sources.items() %}<option value="{{ key }}" {% if goal and goal.source==key %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label></div>{% endfor %}{% if setting.goals|length<10 %}</details>{% endif %}</details><button class="primary">Save my goals</button></form>{% endif %}</details>
+{% else %}<p class="muted">Not yet scored.</p>{% endif %}
+</details>
+{% endfor %}
+</details>
+</section>
+<section class="card scoreboard" id="weekly-rewards">
+<h2>Rewards</h2>
+<p><b>Combined points: {{ n(combined) if combined is not none else 'Pending' }} / 200</b></p>
+{% if combined is not none %}<progress value="{{ combined }}" max="200" aria-label="Combined weekly points"></progress>{% endif %}
+<p><b>Weight progress (Tracy):</b> {% if loss is none %}Pending{% elif loss<0 %}{{ n(-loss) }} lb gained{% elif loss==0 %}No change{% else %}{{ n(loss) }} lb lost{% endif %}</p>
+{% if loss is none %}<p class="muted">Needs at least 3 weigh-ins in each week and sharing for the other account.</p>{% endif %}
+<table class="together-table scoreboard-rewards"><thead><tr><th scope="col">Reward</th><th scope="col">Goal</th><th scope="col">Status</th></tr></thead><tbody>
+{% for reward in rewards %}<tr><th scope="row">{{ reward.name }}</th><td>{{ reward.threshold }} pts <small>{{ n(reward.loss) }} lb loss</small></td><td>{% if reward.eligible %}Earned{% elif loop.index==3 and rewards[-1].eligible %}Higher reward earned{% elif reward_final %}Not earned{% else %}Pending{% endif %}</td></tr>{% endfor %}
+</tbody></table>
+<p class="muted">Rewards confirmed after Monday review when required data is available. Weight change is separate from points. Focus on sustainable habits, not forcing weight change.</p>
+</section>
+<details class="card scoreboard-details" id="weekly-personal-goals"{% if request.args.get('section')=='goals' %} open{% endif %}><summary>Personal goals <span>{{ own_name }} {{ n(own.personal) }} · {{ peer_name }} {{ n(peer.personal) if peer else '—' }} / 20</span></summary>
+<p class="muted">Edit past checkoffs within the appropriate day above.</p>
+{% for person,snapshot in [(own_name,own),(peer_name,peer)] %}<h3>{{ person }}</h3>{% if snapshot %}{% for goal in snapshot.goals %}<div class="competition-goal"><b>{{ goal.name }} · {{ [goal.checked|length,goal.days]|min }}/{{ goal.days }}</b><div class="competition-week-grid">{% for row in days %}<span><small>{{ row.day.strftime('%a') }}</small>{{ '✓' if (row.day|string) in goal.checked else '○' }}</span>{% endfor %}</div></div>{% else %}<p class="muted">No goals set yet.</p>{% endfor %}{% else %}<p class="muted">Not shared yet.</p>{% endif %}{% endfor %}
+<p class="muted">Each person's goals share the same 20 points equally, regardless of the number of goals or required days.</p>
+</details>
+<details class="card scoreboard-details" id="workout-tally"{% if request.args.get('section')=='workouts' %} open{% endif %}><summary>Weekly workout tally <span>{{ own_name }} · {{ peer_name }}</span></summary>
+<table class="together-table"><thead><tr><th>Activity</th><th>{{ own_name }}</th><th>{{ peer_name }}</th></tr></thead><tbody>{% for key,label in activities.items() %}<tr><th>{{ label }}</th><td>{{ own.days|reject('none')|selectattr('activities','contains',key)|list|length }}</td><td>{{ peer.days|reject('none')|selectattr('activities','contains',key)|list|length if peer else '—' }}</td></tr>{% endfor %}</tbody></table>
+<p><b>Days with a workout:</b> {{ own.days|reject('none')|selectattr('activities')|list|length }}/7{% if peer %} · {{ peer_name }} {{ peer.days|reject('none')|selectattr('activities')|list|length }}/7{% endif %}</p><p><b>Kroc visits:</b> {{ own_kroc }}{% if peer %} · {{ peer_name }} {{ peer_kroc }}{% endif %}</p>
+<p class="muted">Sessions by type; the daily exercise score never exceeds 50.</p>
+</details>
+<details class="card scoreboard-details" id="weekly-progress"{% if request.args.get('section')=='progress' %} open{% endif %}><summary>Weight &amp; calorie trends</summary>
+{% for person,snapshot in [(own_name,own),(peer_name,peer)] %}{% if snapshot and snapshot.weight %}<p><b>{{ person }}</b> · {{ n(snapshot.weight.average) }} lb average ({{ snapshot.weight.count }} weigh-ins) · previous {{ n(snapshot.weight.prior_average) }} lb ({{ snapshot.weight.prior_count }} weigh-ins)</p>{% endif %}{% endfor %}
+<p>My finalized total calories burned: {{ n(own.burn.by_day.values()|sum) if own.burn.count else 'Pending' }} kcal · average {{ n(own.burn.average) }} kcal ({{ own.burn.count }}/7 days).</p>
+{% if composition %}<h3>My lean body mass trend</h3><p>Latest {{ n(composition.latest) }} lb · {{ composition.date_label }}</p><p>28-day average {{ n(composition.average_28_days) }} lb ({{ composition.average_day_count }} days). First recorded {{ n(composition.baseline) }} lb on {{ composition.baseline_date }}.</p><small>Private, not scored. Scale estimates vary with hydration; use trends and strength progress rather than weekly changes.</small>{% endif %}
+</details>
 {% endblock %}

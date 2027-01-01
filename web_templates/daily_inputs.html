@@ -9,7 +9,7 @@
 {% if not together_enabled %}<p>Competition goals aren't enabled for this account.</p>
 {% elif not goals_available %}<p>Goals unavailable. Try again shortly.</p>
 {% elif input_goals %}{% for goal in input_goals %}{% if goal.source=='manual' %}{{ check(goal.key,goal.name,goal.checked) }}{% else %}<p>{{ '☑' if goal.checked else '☐' }} {{ goal.name }} <small>Automatic</small></p>{% endif %}{% endfor %}
-{% else %}<a class="button" href="{{ url_for('competition',section='settings') }}#settings">Set up my personal goals</a>{% endif %}
+{% else %}<a class="button" href="{{ url_for('competition_preferences',section='settings') }}#settings">Set up my personal goals</a>{% endif %}
 </section>
 <section class="card" id="workout"><div class="input-summary"><span><b>Workout</b><small>{{ 'Recorded today' if activity or (not competition_card and game and (game.checkoff or (game.strength and game.strength.completed))) else 'Not recorded today' }}</small></span><a class="button" href="{{ url_for('exercise_home') }}">Record workout</a></div></section>
 {% if health_writable and actions %}{% set return_to_inputs = true %}{% include "health_entry_forms.html" %}
