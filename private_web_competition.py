@@ -122,6 +122,8 @@ def register_competition_routes(app, *, config, today, reader, issue, consume, m
             if today()!=current: abort(409,"The date changed. Reload.")
             try: set_checkoff(day,current,key,checked=="yes")
             except ValueError as e: abort(400,str(e))
+        if request.form.get("return_to")=="inputs" and day==current:
+            return redirect(url_for("daily_inputs")+("#personal-goals" if key.startswith("goal:") else "?section=workout#workout"),code=303)
         return redirect(url_for("competition",week=week_start(day))+"#day-"+str(day),code=303)
 
     @app.post("/competition/settings")

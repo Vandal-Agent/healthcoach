@@ -1,26 +1,17 @@
 {% extends "base.html" %}{% block content %}
-<a class="back" href="{{ url_for('home',day=day) }}">‹ Today's report</a>
-<div class="tool-links"><a class="button" href="{{ url_for('reports',view='heart') }}">Heart health trends</a><a class="button" href="{{ url_for('sync_diagnostics') }}">Apple Health sync check</a></div><p class="eyebrow">MANUAL HEALTH ENTRY</p><h1>Health</h1><p>{{ day.strftime('%A, %B %d') }}</p>
+<a class="back" href="{{ url_for('home') }}">‹ Home</a>
+<p class="eyebrow">HEALTH READINGS</p><h1>Health</h1><p>{{ day.strftime('%A, %B %d') }}</p>
 <section class="card"><h2>Today's Apple Health readings</h2><div class="metrics">
 {% for key,label,unit in [('steps','Steps',''),('total_cals','Total burn','kcal'),('active_cals','Active burn','kcal'),('exercise_minutes','Exercise','min'),('rhr','Resting HR','bpm'),('hrv','HRV','ms')] %}<div><small>{{ label }}</small><b>{{ fmt(readings.get(key)) }}{% if readings.get(key) is not none and unit %} {{ unit }}{% endif %}</b></div>{% endfor %}
-</div></section>
-<section class="card"><h2>Sleep</h2><p class="muted">Last night’s sleep · recorded on today’s date</p><p>Current: <b>{{ sleep_text }}</b></p>
-<form action="{{ url_for('save_health',kind='sleep') }}" method="post">
-<input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="action" value="{{ actions.sleep }}"><input type="hidden" name="day" value="{{ day }}">
-<label for="sleep">Hours:minutes or decimal hours</label><input id="sleep" name="value" type="text" placeholder="7:15" maxlength="12" required autocomplete="off">
-<button class="primary">Save sleep</button></form></section>
-<section class="card"><h2>Weight</h2><p>Current: <b>{{ fmt(readings.get('weight')) }}{% if readings.get('weight') is not none %} lbs{% endif %}</b></p>
-<form action="{{ url_for('save_health',kind='weight') }}" method="post">
-<input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="action" value="{{ actions.weight }}"><input type="hidden" name="day" value="{{ day }}">
-<label for="weight">Weight (lbs)</label><input id="weight" name="value" type="number" inputmode="decimal" min="50" max="700" step="any" placeholder="240.5" required autocomplete="off">
-<button class="primary">Save weight</button></form></section>
-<p class="muted">Leave either blank if you have no reading. Saving replaces only that measurement for today and updates the same Health Tracker used by Telegram.</p>
+<div><small>Sleep</small><b>{{ sleep_text }}</b></div><div><small>Weight</small><b>{{ fmt(readings.get('weight')) }}{% if readings.get('weight') is not none %} lbs{% endif %}</b></div>
+</div><div class="tool-links"><a class="button" href="{{ url_for('daily_inputs') }}#sleep-entry">Record sleep or weight</a><a class="button" href="{{ url_for('reports',view='heart') }}">Heart health trends</a><a class="button" href="{{ url_for('reports',view='weight') }}">Weight history</a><a class="button" href="{{ url_for('sync_diagnostics') }}">Apple Health sync check</a></div></section>
+<details class="card" id="manual-health"><summary>Manual sleep or weight entry</summary>{% include "health_entry_forms.html" %}</details>
 {% if composition_enabled %}
-<section class="card"><h2>Body composition</h2>
+<section class="card" id="body-composition"><h2>Body composition</h2>
 {% if composition is none %}<p class="muted">Body composition unavailable. Try again later.</p>
 {% else %}
 {% for key, label, unit, change_unit in [("lean_body_mass_lb", "Lean body mass", "lb", "lb"), ("body_fat_percent", "Body fat", "%", "percentage points")] %}
-{% set reading = composition.get(key) %}<h3>{{ label }}</h3>
+{% set reading = composition.get(key) %}<h3 id="{{ key }}">{{ label }}</h3>
 {% if reading %}<p><b>{{ '%.1f'|format(reading.latest) }} {{ unit }}</b> · measured {{ reading.date_label }}</p>
 {% if reading.change is not none %}<p class="muted">30-day recorded change: {{ '%+.1f'|format(reading.change) }} {{ change_unit }} ({{ reading.count }} readings)</p>{% else %}<p class="muted">Not enough recent readings for a trend.</p>{% endif %}
 {% else %}<p class="muted">Not recorded</p>{% endif %}

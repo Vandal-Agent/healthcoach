@@ -154,7 +154,7 @@ class CompetitionTests(TestCase):
             self.assertEqual(exercise.status_code,200)
             self.assertIn(b'/competition?section=stretching#stretching',exercise.data)
             self.assertIn(b'/competition#workout-tally',exercise.data)
-            self.assertIn(b'/competition#day-2026-12-29',exercise.data)
+            self.assertIn(b'/inputs?section=workout#workout',exercise.data)
             settings=self.client.get("/settings",base_url=BASE)
             self.assertIn(b'/competition?section=settings#settings',settings.data)
             self.assertIn(b'/competition?section=sharing#sharing',settings.data)

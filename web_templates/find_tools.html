@@ -1,0 +1,10 @@
+{% extends "base.html" %}{% from "nav_icons.html" import icon %}{% block content %}
+<a class="back" href="{{ url_for('home') }}">← Home</a><h1>Find a tool</h1><p class="muted">Find an action, reading, or feature by typing any part of its name.</p>
+<form method="get" action="{{ url_for('find_tools') }}" class="find-search"><label class="visually-hidden" for="find-query">Search all tools</label><input id="find-query" name="q" type="search" maxlength="100" value="{{ query }}" placeholder="e.g. body, recipe, sleep" autocomplete="off"><button class="primary">Search</button></form>
+{% if query %}<p><a href="{{ url_for('find_tools') }}">Clear search · Browse all tools</a></p>{% else %}<p class="muted">Or browse categories below.</p>{% endif %}
+{% for name,items in groups.items() %}
+{% if query %}<h2>{{ name }}</h2>{% else %}<details class="card"><summary>{{ name }} · {{ items|length }} tools</summary>{% endif %}
+{% for item in items %}<a class="home-tile find-result" href="{{ item.href }}"><span class="home-tile-content"><strong>{{ item.title }}</strong><span>{{ name }}</span></span><span class="home-tile-chevron" aria-hidden="true">›</span></a>{% endfor %}
+{% if not query %}</details>{% endif %}
+{% else %}<p class="notice">No matching tools. Try a shorter word or <a href="{{ url_for('find_tools') }}">browse all tools</a>.</p>{% endfor %}
+{% endblock %}

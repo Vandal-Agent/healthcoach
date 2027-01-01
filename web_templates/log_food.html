@@ -1,0 +1,5 @@
+{% extends "base.html" %}{% block content %}
+<a class="back" href="{{ url_for('food_tools',day=day) }}">← Food tools</a><h1>Log Food</h1><p>{{ day.strftime('%A, %B %d, %Y') }}</p>
+{% include "meal_picker.html" %}
+<p><a class="button" href="{{ url_for('food_home',day=day) }}">Food diary</a> <a class="button" href="{{ url_for('food_tools',day=day) }}">All food tools</a></p>
+{% endblock %}

@@ -9,7 +9,11 @@
 <div class="landing">
   <div class="landing-heading"><h1>Today</h1><p>{{ day.strftime('%A, %B %d') }}</p></div>
   <div class="home-tiles">
-  {% call tile('food','Food',url_for('food_home')) %}
+  {% call tile('inputs','Daily Inputs',url_for('daily_inputs')) %}
+    {% if goals_available and input_goals %}{{ input_goals|selectattr('checked')|list|length }} of {{ input_goals|length }} habits{% if health_writable %} · {% endif %}{% elif together_enabled %}Personal goals{% if health_writable %} · {% endif %}{% endif %}
+    {% if health_writable %}{{ 'Sleep recorded' if readings.get('sleep_hours') else 'Sleep pending' }} · {{ 'Weight recorded' if weight is not none else 'Weight pending' }}{% elif not together_enabled %}Record and review daily activity{% endif %}
+  {% endcall %}
+  {% call tile('food','Log Food',url_for('log_food')) %}
     {% if calories.value is none %}{{ 'Calories unavailable' if calories.logged else 'No food logged' }}{% elif calories.partial %}Known calories {{ fmt(calories.value) }} kcal{% elif high is none %}{{ fmt(calories.value) }} kcal logged{% elif calories.value < low %}{{ fmt(low-calories.value) }}–{{ fmt(high-calories.value) }} kcal remaining{% elif calories.value <= high %}Within calorie target{% else %}{{ fmt(calories.value-high) }} kcal above target{% endif %}
     · {% if protein.value is none %}{{ 'Protein unavailable' if protein.logged else 'Protein goal ' ~ fmt(protein_goal) ~ ' g' }}{% elif protein.partial %}Known protein {{ fmt(protein.value) }} g{% else %}Protein {{ fmt(protein.value) }} / {{ fmt(protein_goal) }} g{% endif %}
   {% endcall %}
@@ -22,7 +26,7 @@
     {% if activity or (not competition_card and game and (game.checkoff or (game.strength and game.strength.completed))) %}Workout recorded today{% else %}Choose today’s workout{% endif %}
   {% endcall %}
   {% call tile('competition','Competition',url_for('competition') if together_enabled else url_for('leaderboard')) %}
-    {% if competition_card and competition_card.total is not none %}Today {{ fmt(competition_card.total) }} / 100 · View checkmarks{% elif together_enabled %}Today's points pending{% elif game %}Today {{ game.score.total }} / 100 · Personal records{% else %}Daily goals and personal records{% endif %}
+    {% if competition_card and competition_card.total is not none %}Today {{ fmt(competition_card.total) }} / 100 · Weekly standings{% elif together_enabled %}Today's points pending{% elif game %}Today {{ game.score.total }} / 100 · Personal records{% else %}Daily goals and personal records{% endif %}
   {% endcall %}
   {% call tile('reports','Reports',url_for('reports')) %}Daily, weekly &amp; long-term trends{% endcall %}
   </div>

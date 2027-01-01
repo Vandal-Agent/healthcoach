@@ -136,7 +136,7 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
         return {"csrf":csrf, "preview":preview, "writable":sync is not None, "meals":MEALS,
                 "health_writable":record_health is not None, "photo_enabled":photo_reader is not None,
                 "shared_household":bool(os.environ.get("HEALTH_SHARED_CATALOG_PATH","").strip()),
-                "together_enabled":together_config is not None,
+                "together_enabled":together_config is not None, "composition_enabled":body_composition_reader is not None,
                 "fmt":lambda x: "Not recorded" if x is None else f"{float(x):,.1f}".rstrip("0").rstrip(".")}
 
     @app.before_request
@@ -242,6 +242,35 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
     def food_home():
         return home()
 
+    @app.get("/food/tools")
+    def food_tools():
+        return render_template("food_tools.html", day=selected_day(request.args.get("day")))
+
+    @app.get("/log-food")
+    def log_food():
+        return render_template("log_food.html", day=selected_day(request.args.get("day")))
+
+    @app.get("/inputs")
+    def daily_inputs():
+        return home()
+
+    @app.get("/find")
+    def find_tools():
+        from private_web_find import tool_groups
+        goal_names = []
+        if together_config is not None:
+            try:
+                from food.competition import load_settings, week_start
+                goal_names = [g["name"] for g in load_settings(week_start(today()))["goals"]]
+            except Exception:
+                pass
+        query = request.args.get("q", "").strip()[:100]
+        groups = tool_groups(query, writable=sync is not None, health=record_health is not None,
+                             competition=together_config is not None, photo=photo_reader is not None,
+                             composition=body_composition_reader is not None, goals=goal_names,
+                             reports=report_reader is not None)
+        return render_template("find_tools.html", groups=groups, query=query)
+
     @app.get("/exercise")
     def exercise_home():
         return home()
@@ -252,7 +281,7 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
 
     @app.get("/")
     def home():
-        day = selected_day(request.args.get("day"))
+        day = today() if request.endpoint == "daily_inputs" else selected_day(request.args.get("day"))
         entries = ledger.list_food_entries(entry_date=day)
         def totals(rows, key):
             amount, incomplete = nutrient_summary(rows, key)
@@ -267,9 +296,11 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
         for meal in MEALS:
             meal_entries = [e for e in entries if e["meal_category"] == meal]
             groups.append((meal, meal_entries, totals(meal_entries, "calories")))
+        metrics_available = True
         try:
             readings = metrics(day) or {}
         except Exception:
+            metrics_available = False
             readings = {}
         steps = number(readings.get("steps"))
         weight = number(readings.get("weight"))
@@ -283,27 +314,50 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
         game = game_state(day,today(),entries,readings.get("_game_readings",readings),sync is not None,issue)
         competition_card = None
         activity = set()
+        input_goals = []
+        input_actions = {}
+        goals_available = False
         if together_config is not None:
-            from food.competition import START, daily_points, load_settings, get_checkoffs, week_start, stretch_for_day, ACTIVITIES
+            from food.competition import START, daily_points, load_settings, get_checkoffs, week_start, stretch_for_day, ACTIVITIES, _auto
             if day >= START:
                 try:
-                    activity = set(get_checkoffs(day,day).get(day,set())) & ACTIVITIES.keys()
+                    checkoffs = set(get_checkoffs(day,day).get(day,set()))
+                    activity = checkoffs & ACTIVITIES.keys()
                     if game and game["strength"] and game["strength"]["completed"]:
                         activity.add("home_strength")
-                    parts = daily_points(entries,readings.get("_game_readings",readings),
-                                         load_settings(week_start(day))["targets"],activity)
+                    settings = load_settings(week_start(day))
+                    parts = daily_points(entries,readings.get("_game_readings",readings), settings["targets"],activity)
+                    for goal in settings["goals"]:
+                        key = "goal:"+goal["id"]
+                        checked = key in checkoffs if goal["source"]=="manual" else _auto(goal["source"],activity,parts)
+                        input_goals.append({**goal,"checked":checked,"key":key})
+                        if request.endpoint=="daily_inputs" and sync is not None and goal["source"]=="manual":
+                            input_actions[key]=issue(("competition-check",str(day),key,checked))
+                    if request.endpoint=="daily_inputs" and sync is not None:
+                        for key in ACTIVITIES:
+                            if key!="home_strength":
+                                input_actions[key]=issue(("competition-check",str(day),key,key in activity))
+                    goals_available=True
                     competition_card = {"parts":parts,"total":sum(x for x in parts if x is not None),
                                         "stretch":stretch_for_day(day)}
                 except Exception:
                     competition_card = {"parts":[None]*5,"total":None,"stretch":stretch_for_day(day)}
         # Explicit dates and old tools links retain the existing detailed view.
-        if request.endpoint == "exercise_home":
+        if request.endpoint == "daily_inputs":
+            template = "daily_inputs.html"
+        elif request.endpoint == "exercise_home":
             template = "exercise_home.html"
         elif request.endpoint == "food_home" or request.args.get("day") is not None or request.args.get("tools") is not None:
             template = "home.html"
         else:
             template = "landing.html"
+        actions = {}
+        if request.endpoint == "daily_inputs" and record_health is not None and metrics_available:
+            actions = {kind:issue(health_binding(day,kind,readings)) for kind in ("sleep","weight")}
         return render_template(template, game=game, competition_card=competition_card, day=day, current=today(), previous=today()-timedelta(days=1),
+            input_goals=input_goals, input_actions=input_actions, goals_available=goals_available,
+            input_activities=ACTIVITIES if together_config is not None else {}, actions=actions,
+            sleep_text=display_sleep(readings), metrics_available=metrics_available,
             activity=activity,
             calories=calories, protein=protein, groups=groups, readings=readings, steps=steps, weight=weight,
             low=low, high=high, protein_goal=DAILY_PROTEIN_GOAL_G,
@@ -345,6 +399,13 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
         key = "sleep_hours" if kind == "sleep" else "weight"
         return ("health", str(day), kind, readings.get(key))
 
+    def display_sleep(readings):
+        sleep=number(readings.get("sleep_hours"))
+        if sleep is None or not 0<sleep<=24:
+            return "Not recorded"
+        minutes=round(sleep*60)
+        return f"{minutes//60}h {minutes%60:02d}m"
+
     @app.get("/health")
     def health():
         if record_health is None:
@@ -352,11 +413,7 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
         day = today()
         readings = health_readings(day)
         actions = {kind: issue(health_binding(day, kind, readings)) for kind in ("sleep","weight")}
-        sleep = readings.get("sleep_hours")
-        sleep_text = "Not recorded"
-        if sleep is not None:
-            minutes = round(sleep * 60)
-            sleep_text = f"{minutes // 60}h {minutes % 60:02d}m"
+        sleep_text = display_sleep(readings)
         composition = None
         if body_composition_reader is not None:
             try:
@@ -388,6 +445,8 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
             if not ok:
                 abort(409, "The value could not be saved. Reopen Health and try again.")
             flash(message, "success")
+        if request.form.get("return_to") == "inputs":
+            return redirect(url_for("daily_inputs")+"#"+kind+"-entry",code=303)
         return redirect(url_for("health"), code=303)
 
     def photo_session_active(sid):

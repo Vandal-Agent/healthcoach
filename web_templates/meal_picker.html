@@ -1,0 +1,5 @@
+{% if writable %}<section class="card log-selector" id="log-food"><h2>Choose a meal</h2>
+<div class="meal-picker">{% for meal in ['breakfast','lunch','dinner','afternoon snack'] %}<a class="button" href="{{ url_for('batch_add',day=day,meal=meal) }}">{{ 'Snack' if meal=='afternoon snack' else meal.title() }}</a>{% endfor %}</div>
+<details><summary>Other meals</summary><div class="meal-picker">{% for meal in ['before breakfast','school snack','dessert'] %}<a class="button" href="{{ url_for('batch_add',day=day,meal=meal) }}">{{ meal.title() }}</a>{% endfor %}</div></details>
+<div class="tool-links"><a class="button" href="{{ url_for('scan_barcode',day=day) }}">Scan barcode</a>{% if photo_enabled %}<a class="button" href="{{ url_for('photo_upload',day=day) }}">Log from photo</a>{% endif %}<a class="button" href="{{ url_for('quick_calorie',day=day) }}">Quick calorie entry</a></div>
+</section>{% else %}<section class="card"><p>Food entry isn't enabled for this account.</p></section>{% endif %}

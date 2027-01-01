@@ -6,7 +6,7 @@
 <div class="tool-links">
 <a class="button" href="{{ url_for('strength_training',day=day) }}">Tower 200 strength</a>
 {% if together_enabled and competition_card %}<a class="button" href="{{ url_for('competition',section='stretching') }}#stretching">Stretching workout</a>
-<a class="button" href="{{ url_for('competition') }}#day-{{ day }}">Record cardio or Kroc workout</a>
+<a class="button" href="{{ url_for('daily_inputs',section='workout') }}#workout">Record cardio or Kroc workout</a>
 <a class="button" href="{{ url_for('competition') }}#workout-tally">Weekly workout tally</a>
 {% endif %}
 <a class="button" href="{{ url_for('leaderboard') }}">Personal records</a>

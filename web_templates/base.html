@@ -9,8 +9,9 @@
 {% if session.sid %}<nav class="bottom-nav" aria-label="Main navigation">
 {% macro tab(label,key,href,active) %}<a href="{{ href }}"{% if active %} aria-current="page"{% endif %}><span aria-hidden="true">{{ icon(key) }}</span>{{ label }}</a>{% endmacro %}
 {{ tab('Home','home',url_for('home'),request.endpoint=='home' and 'day' not in request.args and 'tools' not in request.args) }}
-{{ tab('Food','food',url_for('food_home',day=day if day is defined else none),request.endpoint=='food_home' or (request.endpoint=='home' and ('day' in request.args or 'tools' in request.args))) }}
-{{ tab('Exercise','exercise',url_for('exercise_home'),request.endpoint in ('exercise_home','strength_training')) }}
+{{ tab('Food','food',url_for('food_tools'),request.endpoint in ('food_home','food_tools','log_food') or (request.endpoint=='home' and ('day' in request.args or 'tools' in request.args))) }}
+{{ tab('Inputs','inputs',url_for('daily_inputs'),request.endpoint=='daily_inputs') }}
 {{ tab('Health','health',url_for('health') if health_writable else url_for('reports',view='heart'),request.endpoint=='health') }}
 {{ tab('Competition','competition',url_for('competition') if together_enabled else url_for('leaderboard'),request.endpoint in ('competition','leaderboard','together')) }}
+{{ tab('Find','find',url_for('find_tools'),request.endpoint=='find_tools') }}
 </nav>{% endif %}</body></html>

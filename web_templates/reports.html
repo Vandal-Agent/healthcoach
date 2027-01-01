@@ -10,10 +10,12 @@
 {% endmacro %}
 <a class="back" href="{{ url_for('food_home') }}">← Daily report</a>
 <div class="heading"><div><p class="eyebrow">HISTORY &amp; TRENDS</p><h1>Reports</h1></div></div>
-<section class="card"><div class="tool-links">
-<a class="button" href="{{ url_for('export_data') }}">Export data</a><a class="button" href="{{ url_for('adaptive_coaching') }}">Weight goal check-in</a><a class="button" href="{{ url_for('sync_diagnostics') }}">Apple Health sync check</a><a class="button" href="{{ url_for('nutrition') }}">Nutrition breakdown</a><a class="button" href="{{ url_for('history') }}">Food history calendar</a><a class="button" href="{{ url_for('food_patterns') }}">Food &amp; habit patterns</a>{{ link('coaching','Weekly coaching review') }}{{ link('weekly','Weekly report') }}{{ link('averages','7-day averages',7) }}{{ link('averages','30-day averages',30) }}
-{{ link('progress','Progress charts') }}{{ link('weight','Weight history') }}{{ link('heart','Heart health') }}{{ link('goals','Goals') }}
-</div></section>
+<section class="card"><h2>Choose a report</h2><div class="tool-links">{{ link('weekly','Weekly report') }}{{ link('averages','7-day averages',7) }}{{ link('averages','30-day averages',30) }}{{ link('progress','Progress charts') }}</div>
+<details{% if view in ['weight','heart'] %} open{% endif %}><summary>Health &amp; weight</summary><div class="tool-links">{{ link('weight','Weight history') }}{{ link('heart','Heart health') }}<a class="button" href="{{ url_for('sync_diagnostics') }}">Apple Health sync check</a></div></details>
+<details><summary>Food &amp; nutrition</summary><div class="tool-links"><a class="button" href="{{ url_for('nutrition') }}">Nutrition breakdown</a><a class="button" href="{{ url_for('history') }}">Food history calendar</a><a class="button" href="{{ url_for('food_patterns') }}">Food &amp; habit patterns</a></div></details>
+<details{% if view in ['coaching','goals'] %} open{% endif %}><summary>Goals &amp; coaching</summary><div class="tool-links"><a class="button" href="{{ url_for('adaptive_coaching') }}">Weight goal check-in</a>{{ link('coaching','Weekly coaching review') }}{{ link('goals','Goals') }}</div></details>
+<details><summary>Data &amp; export</summary><div class="tool-links"><a class="button" href="{{ url_for('export_data') }}">Export data</a></div></details>
+</section>
 {% if view=='coaching' %}<h2>Weekly coaching review</h2>
 {% elif view=='weekly' %}<h2>Weekly report</h2>
 {% elif view=='averages' %}<h2>{{ days }}-day averages</h2>

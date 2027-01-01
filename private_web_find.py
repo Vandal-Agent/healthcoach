@@ -1,0 +1,72 @@
+"""An account-scoped index of existing tools, never a search of private records."""
+from flask import url_for
+
+def tool_groups(query, *, writable, health, competition, photo, composition, goals, reports):
+    groups={}
+    terms=query.casefold().split()
+    def add(category,title,endpoint,aliases="",anchor="",enabled=True,**params):
+        if not enabled:
+            return
+        searchable=" ".join((title,category,aliases)).casefold()
+        if not all(term in searchable for term in terms):
+            return
+        groups.setdefault(category,[]).append({"title":title,"href":url_for(endpoint,**params)+anchor})
+    add("Daily Inputs","Today's checklist","daily_inputs","daily personal habits checkboxes check off")
+    for goal in goals:
+        add("Daily Inputs",goal,"daily_inputs","personal goal habit checkbox", "#personal-goals")
+    add("Daily Inputs","Record workout","daily_inputs","exercise cardio strength kroc flexibility","#workout",section="workout")
+    add("Daily Inputs","Record sleep","daily_inputs","hours minutes rest manual","#sleep-entry",enabled=health)
+    add("Daily Inputs","Record weight","daily_inputs","weigh in scale pounds manual","#weight-entry",enabled=health)
+    add("Food","Log food","log_food","meal breakfast lunch dinner snack diary",enabled=writable)
+    for label,meal in (("Breakfast","breakfast"),("Lunch","lunch"),("Dinner","dinner"),("Snack","afternoon snack")):
+        add("Food","Log "+label,"batch_add","meal food favorites",enabled=writable,meal=meal)
+    add("Food","Today's food diary","food_home","edit delete change meals calories protein entries")
+    add("Food","Food history calendar","history","yesterday past diary")
+    add("Food","Scan barcode","scan_barcode","UPC camera package product",enabled=writable)
+    add("Food","Log from photo","photo_upload","picture camera meal label",enabled=writable and photo)
+    add("Food","Quick calorie entry","quick_calorie","estimate manual",enabled=writable)
+    add("Food","Search or enter food","typed_food","search saved foods lookup",enabled=writable,meal="breakfast")
+    add("Food","Online food lookup","online_food","search nutrition product USDA",enabled=writable,meal="breakfast")
+    add("Food","Manage favorites","favorites","frequent breakfast lunch dinner snack",enabled=writable,meal="breakfast")
+    add("Food","Saved meals","saved_meals","favorite repeat batch",enabled=writable)
+    add("Food","Repeat previous meals","repeat_log","same as yesterday copy",enabled=writable)
+    add("Food","Create recipe","recipe_create","build add ingredients barcode",enabled=writable)
+    add("Food","Saved Recipes","recipes_list","edit recipe ingredients")
+    add("Food","Import recipe","recipe_import_paste","paste ingredients",enabled=writable)
+    add("Food","Pantry","library_view","shared household ingredients",kind="pantry")
+    add("Food","Food Library","library_view","saved nutrition version edit",kind="library")
+    add("Food","Add food","library_food_add","new custom nutrition label",enabled=writable)
+    add("Food","Add pantry item","library_pantry_add","household grocery",enabled=writable)
+    add("Food","Restaurant Coach","restaurant","restaurant menu meal dining",enabled=writable)
+    add("Food","Nutrition breakdown","nutrition","macros calories protein carbs fats fiber")
+    add("Health","Today’s health readings","health","steps calories burned exercise heart rate HRV sleep weight",enabled=health)
+    add("Health","Lean body mass","health","muscle lean mass scale","#lean_body_mass_lb",enabled=health and composition)
+    add("Health","Body fat percentage","health","fat percent scale","#body_fat_percent",enabled=health and composition)
+    add("Health","Body composition","health","lean body mass body fat trend scale","#body-composition",enabled=health and composition)
+    add("Health","Heart health trends","reports","heart rate HRV RHR blood pressure cardio fitness VO2 max walking heart rate",view="heart")
+    add("Health","Weight history","reports","scale trend weigh in",view="weight")
+    add("Exercise","Exercise","exercise_home","training workout fitness mobility")
+    add("Exercise","Tower 200 strength","strength_training","weights resistance bands home strength")
+    add("Exercise","Bodyweight and stretching workout","competition","flexibility mobility workout of the day recovery","#stretching",enabled=competition,section="stretching")
+    add("Exercise","Workout of the day","exercise_home","bodyweight stretching flexibility",enabled=not competition)
+    add("Exercise","Weekly workout tally","competition","Kroc sessions cardio strength flexibility history","#workout-tally",enabled=competition)
+    add("Exercise","Personal records","leaderboard","personal bests exercise score history")
+    add("Competition","Competition scores","competition","together daily weekly scores partner",enabled=competition)
+    add("Competition","Weekly personal goals","competition","habit checkmarks progress weekly","#weekly-personal-goals",enabled=competition)
+    add("Competition","Weekly progress & rewards","competition","weekly score weight change calories burned reward","#weekly-rewards",enabled=competition)
+    add("Reports","Weekly report","reports","summary averages",view="weekly")
+    add("Reports","7-day averages","reports","trends average weekly",view="averages",days=7)
+    add("Reports","30-day averages","reports","monthly average trend",view="averages",days=30)
+    add("Reports","Progress charts","reports","activity health charts trends weight calories steps",view="progress",days=30)
+    add("Reports","Goal progress","reports","weight loss targets",view="goals")
+    add("Reports","Weekly coaching review","reports","coach summary",view="coaching")
+    add("Reports","Weight goal check-in","adaptive_coaching","calorie deficit target")
+    add("Reports","Food & habit patterns","food_patterns","food nutrition habits analysis")
+    add("Settings","Weight goal settings","goal_editor","target weight",enabled=writable and reports)
+    add("Settings","Meal targets","meal_targets_settings","calories protein targets nutrition",enabled=writable)
+    add("Settings","Competition goals","competition","personal goal target edit change","#settings",enabled=competition,section="settings")
+    add("Settings","Competition sharing","competition","share consent weight privacy partner","#sharing",enabled=competition,section="sharing")
+    add("Settings","Scoring settings","score_settings","daily points targets",enabled=not competition)
+    add("Settings","Apple Health sync check","sync_diagnostics","shortcuts yesterday activity heart sync diagnostics")
+    add("Settings","Export data","export_data","download CSV spreadsheet")
+    return groups
