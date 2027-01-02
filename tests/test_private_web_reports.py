@@ -121,14 +121,40 @@ class WebReportTests(TestCase):
         response=self.client.get("/reports?view=averages&days=30")
         self.assertIn(b"4 of 30",self.metric_card(response,"steps"))
         self.sheet.assert_called_once_with(reference_date=date(2026,12,23),days_back=29)
+        self.sheet.reset_mock()
         response=self.client.get("/reports?view=weight")
-        self.assertIn(b"3 of 30",response.data)
+        self.sheet.assert_called_once_with(reference_date=date(2026,12,24),days_back=29)
+        self.assertIn(b"4 of 30",response.data)
         self.assertRegex(response.data,rb'<svg[^>]+role="img"')
         self.assertIn(b"240 lb",response.data)
         self.assertNotIn(b"241 lb",response.data)
-        self.assertNotIn(b"239 lb",response.data)
+        self.assertIn(b"239 lb",response.data)
         self.assertNotIn(b"260 lb",response.data)
         self.assertEqual(response.data.count(b'data-weight-day="2026-12-23"'),1)
+        self.assertEqual(response.data.count(b'data-weight-day="2026-12-24"'),1)
+        self.assertIn(b"Includes today",response.data)
+        self.assertRegex(response.data,rb'data-weight-day="2026-12-24"[^>]*>.*?Today.*?239 lb')
+        self.assertLess(response.data.index(b'data-weight-day="2026-12-24"'),response.data.index(b'data-weight-day="2026-12-23"'))
+
+    def test_weight_history_latest_today_and_30_day_boundary(self):
+        self.rows.extend([self.row("11/24/2026 05:00 AM",weight="255"),
+                          self.row("11/25/2026 05:00 AM",weight="254"),
+                          self.row("12/24/2026 07:00 AM",weight="238.5"),
+                          self.row("12/24/2026 08:00 AM",weight="invalid")])
+        self.login()
+        response=self.client.get("/reports?view=weight")
+        self.assertIn(b"Nov 25, 2026",response.data)
+        self.assertNotIn(b'data-weight-day="2026-11-24"',response.data)
+        self.assertIn(b'data-weight-day="2026-11-25"',response.data)
+        self.assertEqual(response.data.count(b'data-weight-day="2026-12-24"'),1)
+        self.assertRegex(response.data,rb'data-weight-day="2026-12-24"[^>]*>.*?Today.*?238.5 lb')
+
+    def test_weight_history_explicit_today_missing_without_zero(self):
+        self.rows=[r for r in self.rows if not r[0].startswith("12/24/2026")]
+        self.login()
+        response=self.client.get("/reports?view=weight")
+        self.assertIn(b"Today's weight has not been recorded",response.data)
+        self.assertNotIn(b'data-weight-day="2026-12-24"',response.data)
 
     def test_heart_history_missing_and_including_today(self):
         self.login();response=self.client.get("/reports?view=heart&days=14")

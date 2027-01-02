@@ -24,7 +24,7 @@
 {% elif view=='heart' %}<h2>Heart health</h2><div class="tool-links">{{ link('heart','7 days',7) }}{{ link('heart','14 days',14) }}{{ link('heart','30 days',30) }}</div>
 {% else %}<h2>Goal progress</h2>{% endif %}
 <p>{{ start.strftime('%b %d, %Y') }} – {{ end.strftime('%b %d, %Y') }}</p>
-<p class="muted">{% if view in ['heart','goals'] %}Includes today’s available readings. Today's readings may change.{% else %}Previous {{ days }} completed days. Today is excluded.{% endif %}</p>
+<p class="muted">{% if view in ['heart','goals','weight'] %}Includes today’s available readings. Today's readings may change.{% else %}Previous {{ days }} completed days. Today is excluded.{% endif %}</p>
 {% if not sheet_available %}<p class="notice warning">Health Tracker is unavailable. Missing readings stay missing; available Food Ledger or goal information is shown below.</p>{% endif %}
 {% if view=='coaching' %}{% include 'weekly_coaching.html' %}
 {% elif view=='progress' %}{% include 'progress_charts.html' %}
@@ -84,7 +84,8 @@
   <small>Lines connect recorded weights only; missing days are not filled in.</small>
   {% else %}<p>No weight data recorded for this period.</p>{% endif %}</section>
   <h2>Recorded weights</h2>
-  {% for r in weight_points|reverse %}<section class="card row" data-weight-day="{{ r.day.isoformat() }}"><span>{{ r.day.strftime('%a, %b %d') }}</span><b>{{ format_metric(r.weight,'weight','lb') }}</b></section>{% else %}<p>No readings yet.</p>{% endfor %}
+  {% if sheet_available and today_weight is none %}<p class="notice">Today's weight has not been recorded.</p>{% endif %}
+  {% for r in weight_points|reverse %}<section class="card row" data-weight-day="{{ r.day.isoformat() }}"><span>{% if r.day == end %}Today · {% endif %}{{ r.day.strftime('%a, %b %d') }}</span><b>{{ format_metric(r.weight,'weight','lb') }}</b></section>{% else %}<p>No readings yet.</p>{% endfor %}
 {% elif view=='heart' %}
   <div class="stats">{% for card in cards[:4] %}{{ metric(card,days) }}{% endfor %}</div>
   <section class="card" data-metric="blood_pressure"><p class="eyebrow">Blood pressure</p><h3>{{ bp.average }}</h3><p class="muted">{{ bp.count }} of {{ days }} days recorded</p>

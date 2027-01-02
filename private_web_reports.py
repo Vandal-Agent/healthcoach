@@ -31,6 +31,7 @@ HEART_METRICS = (
     ("sleep_hours", "Sleep", "", "average_sleep", "sleep_entries"),
     ("weight", "Weight", "lb", "average_weight", "weight_entries"),
 )
+TODAY_VIEWS = {"heart", "goals", "weight"}
 VIEWS = {"weekly": (7,), "coaching": (7,), "averages": (7, 30), "weight": (30,), "heart": (7, 14, 30), "goals": (30,), "progress": (7, 30, 90)}
 
 
@@ -42,9 +43,9 @@ def make_reports_reader(bot):
         threshold = number(getattr(bot, "MORNING_FOOD_REVIEW_THRESHOLD",DEFAULT_REVIEW_THRESHOLD))
         if threshold and threshold <= 10_000:
             result["review_threshold"] = threshold
-        # Heart history and latest-weight goal use today through the prior
-        # period. Weekly averages and weight history use completed dates only.
-        end = reference_date if view in {"heart","goals","export"} else reference_date-timedelta(days=1)
+        # Weight history includes today's official weigh-in. Weekly averages,
+        # coaching and progress still use completed dates only.
+        end = reference_date if view in TODAY_VIEWS or view == "export" else reference_date-timedelta(days=1)
         try:
             rows = bot.get_recent_rows_read_only(reference_date=end,days_back=days-1)
             if view == "export":
@@ -327,7 +328,7 @@ def register_report_routes(app, *, reader, today):
         if days not in VIEWS[view]:
             abort(400,"Choose a valid reporting period.")
         reference_date=today()
-        end=reference_date if view in {"heart","goals"} else reference_date-timedelta(days=1)
+        end=reference_date if view in TODAY_VIEWS else reference_date-timedelta(days=1)
         start=end-timedelta(days=days-1)
         data={}
         try:
@@ -369,7 +370,7 @@ def register_report_routes(app, *, reader, today):
             elif view=="goals":
                 context.update(goal_detail=goal_details(records,active_goals),protein_goal=DAILY_PROTEIN_GOAL_G)
             elif view=="weight":
-                context.update(chart=weight_chart(records),
+                context.update(today_weight=records[-1]["weight"],chart=weight_chart(records),
                                change=recorded_change([r["weight"] for r in records],"lb"))
             else:
                 context.update(cards=summary_cards(records),logged=all_logged(records),
