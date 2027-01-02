@@ -68,5 +68,6 @@ def tool_groups(query, *, writable, health, competition, photo, composition, goa
     add("Settings","Competition sharing","competition_preferences","share consent weight privacy partner","#sharing",enabled=competition,section="sharing")
     add("Settings","Scoring settings","score_settings","daily points targets",enabled=not competition)
     add("Settings","Apple Health sync check","sync_diagnostics","shortcuts yesterday activity heart sync diagnostics")
+    add("Settings","Notifications","notification_settings","push alerts reminders test")
     add("Settings","Export data","export_data","download CSV spreadsheet")
     return groups

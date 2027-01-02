@@ -57,6 +57,7 @@ def make_live_app(bot, env):
         raise ValueError("Isolated health sync token is required.")
     from private_web_together import configuration
     together_config=configuration(env)
+    from private_web_notifications import configuration as notification_configuration
     web = create_app(secret=secret,password_hash=password_hash,metrics=metrics,
         sync=bot.sync_food_ledger_totals_to_sheet,mutation_lock=bot.TELEGRAM_UPDATE_LOCK,
         sync_status=bot.format_last_apple_health_sync,secure=True,
@@ -68,7 +69,8 @@ def make_live_app(bot, env):
         health_sync_handler=bot.webhook if sync_token else None,
         health_sync_token=sync_token or None,
         body_composition_reader=getattr(bot,"read_body_composition",None),together_config=together_config,
-        activity_receipts=getattr(bot,"read_yesterday_activity_receipt",None))
+        activity_receipts=getattr(bot,"read_yesterday_activity_receipt",None),
+        notification_config=notification_configuration(env))
     web.config["TRUSTED_HOSTS"] = [host]
     return web
 

@@ -29,3 +29,8 @@ Werkzeug==3.1.6
 
 waitress==3.0.2
 Pillow==12.1.1
+
+# Web Push (optional until a private instance VAPID key is configured).
+pywebpush==2.3.0
+py-vapid==1.9.6
+http-ece==1.2.3

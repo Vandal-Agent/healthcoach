@@ -1,0 +1,22 @@
+{% extends "base.html" %}{% block content %}
+<a class="back" href="{{ url_for('navigation_settings') }}">← Settings</a>
+<h1>Notifications</h1>
+<section class="card" id="notification-settings" data-public-key="{{ push_public_key }}"
+ data-csrf="{{ csrf() }}">
+<h2>This device</h2>
+<p>Get HealthCoach notifications even when the app is closed. Each device must give its own permission.</p>
+{% if push_public_key %}
+<p id="notification-status" role="status" aria-live="polite">Checking notification availability…</p>
+<div class="tool-links">
+<button type="button" id="notification-enable" disabled>Enable notifications</button>
+<button type="button" id="notification-test" disabled>Send test notification</button>
+<button type="button" class="quiet" id="notification-disable" disabled>Disable notifications</button>
+</div>
+<p class="muted">Only a generic test message will be sent for now. No reminders are scheduled. If the test is accepted but doesn't arrive, check iPhone Settings → Notifications, Focus and whether HealthCoach opens from the Home Screen.</p>
+<noscript>JavaScript is required to enable notifications.</noscript>
+<script defer src="{{ url_for('static',filename='notification_settings.js') }}"></script>
+{% else %}
+<p role="status">Notifications are not configured on this server yet.</p>
+{% endif %}
+</section>
+{% endblock %}

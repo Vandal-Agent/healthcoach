@@ -26,7 +26,8 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
                report_reader=None, restaurant_search=None, restaurant_photo=None,
                online_food_candidates=None, online_food_detail=None,
                health_sync_handler=None, health_sync_token=None, body_composition_reader=None,
-               together_config=None, yesterday_sync_status=None, activity_receipts=None):
+               together_config=None, yesterday_sync_status=None, activity_receipts=None,
+               notification_config=None):
     if not isinstance(secret, str) or len(secret) < 32 or not isinstance(password_hash, str) or not password_hash.startswith(("scrypt:", "pbkdf2:")):
         raise ValueError("Private HealthCoach requires an independent secret and password hash.")
     if sync is not None and secure and mutation_lock is None:
@@ -149,7 +150,7 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
             return "Use the private HTTPS address.", 400
         if request.endpoint == "isolated_health_webhook" and health_sync_handler is not None:
             return  # The exact POST route checks its own bearer credential.
-        if request.endpoint in ("static", "manifest", "login"):
+        if request.endpoint in ("static", "manifest", "login", "notification_worker"):
             if request.method == "POST":
                 verify_csrf()
             return
@@ -276,6 +277,9 @@ def create_app(*, secret, password_hash, metrics, sync=None, today=None,
     @app.get("/exercise")
     def exercise_home():
         return home()
+
+    from private_web_notifications import register_notification_routes
+    register_notification_routes(app, notification_config)
 
     @app.get("/settings")
     def navigation_settings():

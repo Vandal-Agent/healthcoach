@@ -8,6 +8,7 @@
 <a class="button" href="{{ url_for('reports',view='goals') }}">View goals</a></div></section>
 <section class="card"><h2>Connections &amp; data</h2><div class="tool-links">
 <a class="button" href="{{ url_for('sync_diagnostics') }}">Apple Health sync check</a>
+<a class="button" href="{{ url_for('notification_settings') }}">Notifications</a>
 <a class="button" href="{{ url_for('export_data') }}">Export data</a></div></section>
 <form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf" value="{{ csrf() }}"><button class="quiet">Sign out</button></form>
 {% endblock %}
