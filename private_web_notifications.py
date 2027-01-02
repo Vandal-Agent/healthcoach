@@ -1,4 +1,4 @@
-"""Account-local, opt-in Web Push. No automatic notification scheduler."""
+"""Account-local, opt-in Web Push and notification settings."""
 import base64
 from contextlib import closing
 from dataclasses import dataclass, field
@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 from cryptography.fernet import Fernet, InvalidToken
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
-from flask import request, render_template, send_from_directory
+from flask import request, render_template, send_from_directory, redirect, url_for, abort, flash
 import requests
 
 from food import database
@@ -22,6 +22,11 @@ MAX_DEVICES = 10
 TEST_INTERVAL = 15
 _PROVIDER_HOSTS = {"fcm.googleapis.com", "updates.push.services.mozilla.com"}
 _GENERIC_TEST = {"title": "HealthCoach", "body": "Test notification received.", "url": "/"}
+REMINDER_KINDS = frozenset({
+    "checkin-both", "checkin-weight", "checkin-sleep",
+    "meals-both", "meals-breakfast", "meals-lunch",
+    "steps-low", "goals-both", "goals-personal", "goals-workout",
+})
 
 
 def _decode(value, size):
@@ -103,12 +108,22 @@ class _NoRedirectSession(requests.Session):
 
 
 def deliver_test(config, subscription):
+    return _deliver(config, subscription, _GENERIC_TEST, ttl=60)
+
+
+def deliver_reminder(config, subscription, kind):
+    if kind not in REMINDER_KINDS:
+        raise ValueError("Unknown reminder message.")
+    return _deliver(config, subscription, {"kind": kind}, ttl=600)
+
+
+def _deliver(config, subscription, payload, ttl):
     from pywebpush import webpush, WebPushException
     subscription = validate_subscription(subscription)
     with _NoRedirectSession() as client:
         try:
-            response = webpush(subscription, json.dumps(_GENERIC_TEST), vapid_private_key=config.private_key,
-                               vapid_claims={"sub": config.subject}, ttl=60, timeout=8,
+            response = webpush(subscription, json.dumps(payload), vapid_private_key=config.private_key,
+                               vapid_claims={"sub": config.subject}, ttl=ttl, timeout=8,
                                requests_session=client, verbose=False)
             return response.status_code
         except WebPushException as exc:
@@ -168,7 +183,35 @@ def register_notification_routes(app, config):
 
     @app.get("/settings/notifications")
     def notification_settings():
-        return render_template("notification_settings.html", push_public_key=config.public_key if config else "")
+        from private_web_reminders import RULES, load_schedule
+        schedule = None
+        if config:
+            try:
+                schedule = load_schedule(config)
+            except (sqlite3.Error, OSError):
+                pass
+        return render_template("notification_settings.html", push_public_key=config.public_key if config else "",
+                               reminder_rules=RULES, reminder_schedule=schedule)
+
+    @app.post("/settings/notifications/schedule")
+    def notification_schedule():
+        if config is None:
+            abort(503, "Notifications are not configured.")
+        from private_web_reminders import RULES, save_schedule
+        try:
+            schedule = {}
+            for rule in RULES:
+                enabled = request.form.get(rule+"-enabled")
+                if enabled not in (None,"yes"):
+                    raise ValueError("Invalid reminder choice.")
+                schedule[rule] = (enabled=="yes",request.form.get(rule+"-time"))
+            save_schedule(config,schedule)
+        except ValueError:
+            abort(400,"Choose a valid reminder time.")
+        except (sqlite3.Error,OSError):
+            abort(503,"Reminder settings are temporarily unavailable.")
+        flash("Reminder schedule saved.","success")
+        return redirect(url_for("notification_settings"),code=303)
 
     @app.post("/settings/notifications/<action>")
     def notification_action(action):

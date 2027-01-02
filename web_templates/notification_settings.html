@@ -12,11 +12,28 @@
 <button type="button" id="notification-test" disabled>Send test notification</button>
 <button type="button" class="quiet" id="notification-disable" disabled>Disable notifications</button>
 </div>
-<p class="muted">Only a generic test message will be sent for now. No reminders are scheduled. If the test is accepted but doesn't arrive, check iPhone Settings → Notifications, Focus and whether HealthCoach opens from the Home Screen.</p>
+<p class="muted">Test messages are generic. If the test is accepted but doesn't arrive, check iPhone Settings → Notifications, Focus and whether HealthCoach opens from the Home Screen.</p>
 <noscript>JavaScript is required to enable notifications.</noscript>
 <script defer src="{{ url_for('static',filename='notification_settings.js') }}"></script>
 {% else %}
 <p role="status">Notifications are not configured on this server yet.</p>
 {% endif %}
 </section>
+{% if push_public_key %}
+<section class="card">
+<h2>Reminder Schedule</h2>
+<p>Choose the reminders you want for your own account. All times are Pacific. Only enabled devices receive them, and only when something is missing or a goal is unfinished.</p>
+{% if reminder_schedule %}
+<form method="post" action="{{ url_for('notification_schedule') }}">
+<input type="hidden" name="csrf" value="{{ csrf() }}">
+{% for rule, definition in reminder_rules.items() %}
+<div class="reminder-row"><label class="check"><input type="checkbox" name="{{ rule }}-enabled" value="yes"{% if reminder_schedule[rule][0] %} checked{% endif %}> {{ definition[0] }}</label>
+<label for="{{ rule }}-time"><small>Time</small><input type="time" id="{{ rule }}-time" name="{{ rule }}-time" value="{{ reminder_schedule[rule][1] }}" required></label></div>
+{% endfor %}
+<p class="muted">Step reminders require a recent Apple Health step sync. Reminders are sent at most once a day per type. No actual health numbers appear on the notification.</p>
+<button type="submit">Save reminder schedule</button>
+</form>
+{% else %}<p>Reminder settings are temporarily unavailable.</p>{% endif %}
+</section>
+{% endif %}
 {% endblock %}

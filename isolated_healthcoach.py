@@ -28,9 +28,10 @@ def prepare():
 
 def main():
     bot, config, web = prepare()
-    from private_web_runtime import make_private_server, start_competition_closer
+    from private_web_runtime import make_private_server, start_competition_closer, start_reminder_scheduler
     server = make_private_server(web, config.port)
     start_competition_closer(web)
+    start_reminder_scheduler(web)
     if config.telegram:
         # A separate bot and chat must be expressly configured. Neither loop is
         # launched for a web-only account; no legacy credentials are inherited.

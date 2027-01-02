@@ -9378,11 +9378,27 @@ def read_last_apple_health_sync():
         return None
 
 
-def save_last_apple_health_sync(now):
+def read_last_steps_sync():
+    # Heart, body and food updates do not prove a current step count.
+    try:
+        with open(APPLE_HEALTH_SYNC_FILE, encoding="utf-8") as handle:
+            recorded = datetime.fromisoformat(json.load(handle)["last_steps_sync"])
+        return recorded.astimezone(PACIFIC_TZ) if recorded.tzinfo is not None else None
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
+
+
+def save_last_apple_health_sync(now, *, steps_received=False):
     with APPLE_HEALTH_SYNC_LOCK:
         previous = read_last_apple_health_sync()
-        if previous is not None and previous >= now:
+        previous_steps = read_last_steps_sync()
+        if previous is not None and previous >= now and (not steps_received or previous_steps is not None and previous_steps >= now):
             return
+        payload = {"last_successful_sync": max(now,previous).isoformat(timespec="seconds") if previous else now.isoformat(timespec="seconds")}
+        if steps_received and (previous_steps is None or now > previous_steps):
+            previous_steps = now
+        if previous_steps is not None:
+            payload["last_steps_sync"] = previous_steps.isoformat(timespec="seconds")
         directory = os.path.dirname(APPLE_HEALTH_SYNC_FILE)
         temporary = None
         try:
@@ -9390,7 +9406,7 @@ def save_last_apple_health_sync(now):
             with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=directory,
                                              prefix=".apple-health-sync-", delete=False) as handle:
                 temporary = handle.name
-                json.dump({"last_successful_sync": now.isoformat(timespec="seconds")}, handle)
+                json.dump(payload, handle)
             os.replace(temporary, APPLE_HEALTH_SYNC_FILE)
         except OSError:
             logging.exception("Could not record Apple Health sync time")
@@ -28934,7 +28950,7 @@ def webhook():
         steps, total, active, parse_sleep(sleep), rhr, received_weight, hrv,
         exercise_minutes, cardio_fitness, walking_heart_rate, blood_pressure,
     )):
-        save_last_apple_health_sync(now)
+        save_last_apple_health_sync(now, steps_received=steps is not None)
 
     if body_failed:
         return {"status": "body_composition_unavailable"}, 503

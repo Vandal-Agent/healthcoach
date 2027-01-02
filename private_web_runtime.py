@@ -2,7 +2,7 @@
 import logging
 import re
 import threading
-from datetime import timedelta
+from datetime import datetime, timedelta
 from private_web import create_app
 from private_web_reports import make_reports_reader
 
@@ -58,19 +58,26 @@ def make_live_app(bot, env):
     from private_web_together import configuration
     together_config=configuration(env)
     from private_web_notifications import configuration as notification_configuration
+    notifications = notification_configuration(env)
+    reports = make_reports_reader(bot)
     web = create_app(secret=secret,password_hash=password_hash,metrics=metrics,
         sync=bot.sync_food_ledger_totals_to_sheet,mutation_lock=bot.TELEGRAM_UPDATE_LOCK,
         sync_status=bot.format_last_apple_health_sync,secure=True,
         yesterday_sync_status=getattr(bot, "format_yesterday_activity_sync", None),
         record_health=record_health,health_lock=bot.HEALTH_ROW_LOCK,
         photo_reader=photo_reader, barcode_lookup=barcode_lookup,
-        report_reader=make_reports_reader(bot), restaurant_search=restaurant_search,
+        report_reader=reports, restaurant_search=restaurant_search,
         restaurant_photo=restaurant_photo,
         health_sync_handler=bot.webhook if sync_token else None,
         health_sync_token=sync_token or None,
         body_composition_reader=getattr(bot,"read_body_composition",None),together_config=together_config,
         activity_receipts=getattr(bot,"read_yesterday_activity_receipt",None),
-        notification_config=notification_configuration(env))
+        notification_config=notifications)
+    if notifications is not None:
+        from private_web_reminders import PACIFIC, evaluate_rule, run_due
+        step_sync = getattr(bot, "read_last_steps_sync", lambda: None)
+        web.extensions["reminders_due"] = lambda: run_due(notifications, datetime.now(PACIFIC),
+            lambda rule, now: evaluate_rule(rule, now, metrics, reports, step_sync, together_config is not None))
     web.config["TRUSTED_HOSTS"] = [host]
     return web
 
@@ -100,6 +107,23 @@ def start_competition_closer(web):
     return thread
 
 
+def start_reminder_scheduler(web):
+    due = web.extensions.get("reminders_due")
+    if due is None:
+        return None
+    def run():
+        wait = threading.Event()
+        while True:
+            try:
+                due()
+            except Exception:
+                logging.warning("Web reminder scheduler unavailable.")
+            wait.wait(60)
+    thread = threading.Thread(target=run, daemon=True, name="web-reminders")
+    thread.start()
+    return thread
+
+
 def start_private_listener(bot, env):
     """Start only on explicit opt-in; failures do not stop the Telegram service."""
     if env.get("HEALTH_PRIVATE_WEB_ENABLED") != "1":
@@ -108,6 +132,7 @@ def start_private_listener(bot, env):
         web = make_live_app(bot, env)
         server = make_private_server(web)
         start_competition_closer(web)
+        start_reminder_scheduler(web)
         thread = threading.Thread(target=server.run,daemon=True,name="private-healthcoach-web")
         thread.start()
         logging.info("Private HealthCoach web listener started on loopback.")

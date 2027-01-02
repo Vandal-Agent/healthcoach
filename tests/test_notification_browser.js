@@ -19,6 +19,18 @@ const flush = () => new Promise(resolve=>setTimeout(resolve,0));
   handlers.notificationclick({notification:{close(){}},waitUntil:p=>work=p});
   await work;
   assert.deepEqual(opened,['/']);
+  handlers.push({data:{json:()=>({kind:'meals-lunch',body:'SECRET',url:'https://outside.example/'})},waitUntil:p=>work=p});
+  await work;
+  assert.match(notifications[1][1].body,/lunch/i);
+  assert.equal(notifications[1][1].data.url,'/log-food');
+  assert.doesNotMatch(notifications[1][1].body,/SECRET/);
+  handlers.notificationclick({notification:{data:notifications[1][1].data,close(){}},waitUntil:p=>work=p});
+  await work;
+  assert.equal(opened.at(-1),'/log-food');
+  handlers.notificationclick({notification:{data:{url:'https://outside.example/'},close(){}},waitUntil:p=>work=p});
+  await work;
+  assert.equal(opened.at(-1),'/');
+
 
   const dom = new JSDOM('<section id="notification-settings" data-public-key="Ag" data-csrf="csrf"><p id="notification-status"></p><button id="notification-enable" disabled>Enable</button><button id="notification-test" disabled>Test</button><button id="notification-disable" disabled>Disable</button></section>',{url:'https://healthcoach.example/settings/notifications',runScripts:'outside-only'});
   const w=dom.window, calls=[];

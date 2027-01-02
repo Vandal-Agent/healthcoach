@@ -120,6 +120,25 @@ class ReliabilityTests(TestCase):
                 self.assertIn("Last Apple Health sync:",report)
                 self.assertIn("8:00 PM", report)
 
+    def test_step_receipt_requires_successful_step_payload_and_survives_heart_sync(self):
+        self.post({"rhr":62})
+        self.assertIsNone(app.read_last_steps_sync())
+        self.post({"steps":0})
+        before=app.read_last_steps_sync()
+        self.assertIsNotNone(before)
+        class Later(FixedNow):
+            @classmethod
+            def now(cls, tz=None):
+                dt=datetime(2026,12,23,21,0)
+                return tz.localize(dt) if tz else dt
+        with patch.object(app,"datetime",Later):
+            self.post({"rhr":65})
+            self.assertEqual(app.read_last_steps_sync(),before)
+            self.post({"steps":1},fail=True)
+            self.assertEqual(app.read_last_steps_sync(),before)
+            self.post({"steps":1})
+            self.assertGreater(app.read_last_steps_sync(),before)
+
     def test_missing_marker_and_prior_day_and_bad_state(self):
         with patch.object(app,"get_today_metrics",return_value=None), patch.object(app,"list_food_entries",return_value=[]):
             self.assertIn("Last Apple Health sync: not yet recorded",app.format_today_report(date(2026,12,23)))
